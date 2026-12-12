@@ -37,3 +37,26 @@ async def test_org_a_cannot_read_org_b_membership():
         result = await session.execute(
             text("SELECT id FROM memberships WHERE id = :m"), {"m": membership_id})
         assert result.first() is None  # 404-equivalent at the repository layer
+
+
+@pytest.mark.asyncio
+async def test_org_a_cannot_read_org_b_audit_log():
+    async for session in tenant_scoped_session(None):
+        await session.execute(text("INSERT INTO organizations (name) VALUES ('Audit Iso A'), ('Audit Iso B')"))
+        rows = (await session.execute(text(
+            "SELECT id FROM organizations WHERE name IN ('Audit Iso A','Audit Iso B') ORDER BY name"
+        ))).all()
+        org_a_id, org_b_id = rows[0][0], rows[1][0]
+        await session.commit()
+
+    async for session in tenant_scoped_session(str(org_a_id)):
+        await session.execute(text(
+            "INSERT INTO audit_logs (organization_id, action, entity_type, entity_id) "
+            "VALUES (:o, 'create', 'test_entity', :o) RETURNING id"), {"o": org_a_id})
+        log_id = (await session.execute(text(
+            "SELECT id FROM audit_logs WHERE organization_id = :o"), {"o": org_a_id})).scalar()
+        await session.commit()
+
+    async for session in tenant_scoped_session(str(org_b_id)):
+        result = await session.execute(text("SELECT id FROM audit_logs WHERE id = :i"), {"i": log_id})
+        assert result.first() is None
