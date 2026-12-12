@@ -75,7 +75,7 @@ def register_audit_interceptor(session_class) -> None:
         for obj in list(session.deleted):
             if type(obj) in AUDITED_EXCLUDE:
                 continue
-            pending.append(("delete", obj, None, _model_to_dict(obj)))
+            pending.append(("delete", obj, _model_to_dict(obj), None))
 
         session.info["_pending_audit_entries"] = session.info.get("_pending_audit_entries", []) + pending
 

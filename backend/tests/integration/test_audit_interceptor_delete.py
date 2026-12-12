@@ -43,3 +43,5 @@ async def test_deleting_a_membership_writes_delete_audit_row():
         )).scalars().all()
         assert len(logs) == 1
         assert logs[0].after is None
+        assert logs[0].before is not None
+        assert logs[0].before["status"] == "invited"
