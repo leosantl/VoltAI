@@ -60,3 +60,28 @@ async def test_org_a_cannot_read_org_b_audit_log():
     async for session in tenant_scoped_session(str(org_b_id)):
         result = await session.execute(text("SELECT id FROM audit_logs WHERE id = :i"), {"i": log_id})
         assert result.first() is None
+
+
+@pytest.mark.asyncio
+async def test_system_role_visible_cross_org_but_custom_role_is_not():
+    async for session in tenant_scoped_session(None):
+        await session.execute(text("INSERT INTO organizations (name) VALUES ('Role Iso A'), ('Role Iso B')"))
+        rows = (await session.execute(text(
+            "SELECT id FROM organizations WHERE name IN ('Role Iso A','Role Iso B') ORDER BY name"
+        ))).all()
+        org_a_id, org_b_id = rows[0][0], rows[1][0]
+        await session.commit()
+
+    async for session in tenant_scoped_session(str(org_a_id)):
+        await session.execute(text(
+            "INSERT INTO roles (organization_id, name, is_system_role) VALUES (:o, 'role_iso_custom', false)"),
+            {"o": org_a_id})
+        await session.commit()
+
+    async for session in tenant_scoped_session(str(org_b_id)):
+        custom_visible = (await session.execute(text(
+            "SELECT count(*) FROM roles WHERE name = 'role_iso_custom'"))).scalar()
+        system_visible = (await session.execute(text(
+            "SELECT count(*) FROM roles WHERE name = 'org_admin'"))).scalar()
+        assert custom_visible == 0
+        assert system_visible > 0
