@@ -35,3 +35,8 @@ from app.auth.dependencies import get_current_session
 async def get_db_for_session(session: dict = Depends(get_current_session)) -> AsyncGenerator[AsyncSession, None]:
     async for db in tenant_scoped_session(session.get("organization_id")):
         yield db
+
+
+from app.audit.interceptor import register_audit_interceptor
+
+register_audit_interceptor(AppSessionLocal)

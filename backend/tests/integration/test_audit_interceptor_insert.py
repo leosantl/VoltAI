@@ -1,21 +1,11 @@
 import pytest
 from sqlalchemy import select, text
-from app.db import AppSessionLocal, tenant_scoped_session
+from app.db import tenant_scoped_session
 from app.models.membership import Membership
 from app.models.audit_log import AuditLog
 from app.models.role import Role
 from app.models.user import User
 from app.models.organization import Organization
-from app.audit.interceptor import register_audit_interceptor
-
-# Task 56 wires `register_audit_interceptor(AppSessionLocal)` onto app.db
-# permanently. Until then, this test registers it directly on the same
-# session class (`AppSessionLocal`, the factory `tenant_scoped_session`
-# builds sessions from) so the interceptor is actually exercised.
-# `register_audit_interceptor` is idempotent per session class, so this
-# will not double-register (and therefore not double-write audit rows)
-# once Task 56 adds its own call.
-register_audit_interceptor(AppSessionLocal)
 
 
 @pytest.mark.asyncio
