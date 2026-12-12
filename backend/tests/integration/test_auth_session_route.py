@@ -1,4 +1,5 @@
 import pytest
+import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from app.main import app
 from app.auth import oidc
@@ -6,7 +7,7 @@ from app.db import AsyncSessionLocal
 from app.seed import seed_all
 
 
-@pytest.fixture(autouse=True)
+@pytest_asyncio.fixture(autouse=True)
 async def seeded_db():
     async with AsyncSessionLocal() as session:
         await seed_all(session)
