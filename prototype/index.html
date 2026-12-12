@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VoltAI Enterprise — Protótipo navegável</title>
+<meta name="claude:search" content="Protótipo navegável do VoltAI Enterprise, uma plataforma SaaS B2B de inteligência energética para empresas com múltiplas unidades. Mostra login, seleção de organização, dashboard executivo, portfólio de unidades, detalhe de unidade, central de anomalias, auditoria de faturas, recomendações de eficiência e relatórios. Visual corporativo em azul-marinho, azul/ciano, verde e alertas em amarelo/vermelho, com dados ilustrativos de uma rede de supermercados fictícia.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.3/chart.umd.min.js"></script>
+<style>
+/* layout idea: fixed left rail (module nav) + top bar (org/user/alerts) + scrollable content;
+   dashboards read as scanned info panels, not prose */
+:root{
+  --navy-950:#0a1526;
+  --navy-900:#0f2038;
+  --navy-800:#16304f;
+  --navy-700:#1f3f66;
+  --ink:#0b1626;
+  --paper:#f4f7fb;
+  --panel:#ffffff;
+  --line:#dde4ee;
+  --muted:#5b6b82;
+  --blue:#1f6fd6;
+  --cyan:#0ea5c0;
+  --green:#15803d;
+  --green-bg:#e8f7ee;
+  --amber:#b45309;
+  --amber-bg:#fef3dd;
+  --red:#b91c1c;
+  --red-bg:#fdecec;
+  --font-display:'Lexend', 'Segoe UI', sans-serif;
+  --font-body:'IBM Plex Sans', 'Segoe UI', sans-serif;
+  color-scheme: light;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;margin:0;}
+body{
+  font-family:var(--font-body);
+  background:var(--paper);
+  color:var(--ink);
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,h4{font-family:var(--font-display); text-wrap:balance; margin:0; color:var(--navy-900);}
+table{font-variant-numeric:tabular-nums;}
+.tnum{font-variant-numeric:tabular-nums;}
+a{color:var(--blue);}
+button{font-family:inherit;}
+::selection{background:#bcd7f7;}
+
+/* ---------- App shell ---------- */
+#app{display:flex; min-height:100vh;}
+.shell{display:flex; width:100%;}
+.rail{
+  width:232px; flex:0 0 232px; background:var(--navy-950);
+  color:#cfe0f5; display:flex; flex-direction:column; min-height:100vh;
+}
+.rail-brand{display:flex; align-items:center; gap:10px; padding:20px 18px 16px; border-bottom:1px solid #1c2c44;}
+.rail-brand .mark{width:28px;height:28px;border-radius:7px;background:linear-gradient(135deg,var(--blue),var(--cyan)); flex:0 0 28px; display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-weight:700;color:white;font-size:13px;}
+.rail-brand strong{font-family:var(--font-display); color:#fff; font-size:15px; letter-spacing:.2px;}
+.rail nav{flex:1; padding:14px 10px; overflow-y:auto;}
+.rail-group{margin-bottom:14px;}
+.rail-group-label{font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; color:#637a99; padding:6px 10px 4px;}
+.rail a.item{
+  display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:7px;
+  color:#b9cde6; text-decoration:none; font-size:13.5px; margin:1px 0;
+}
+.rail a.item:hover{background:#142338; color:#fff;}
+.rail a.item.active{background:var(--navy-800); color:#fff; box-shadow:inset 2px 0 0 var(--cyan);}
+.rail a.item .dot{width:6px;height:6px;border-radius:50%;background:#3a4f6e; flex:0 0 6px;}
+.rail a.item.active .dot{background:var(--cyan);}
+.rail-foot{padding:12px 16px 16px; font-size:11px; color:#5a7093; border-top:1px solid #1c2c44;}
+
+.main{flex:1; min-width:0; display:flex; flex-direction:column;}
+.topbar{
+  height:60px; flex:0 0 60px; background:var(--panel); border-bottom:1px solid var(--line);
+  display:flex; align-items:center; gap:16px; padding:0 22px; position:sticky; top:0; z-index:5;
+}
+.org-switch{display:flex; align-items:center; gap:9px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--paper); font-size:13px; cursor:pointer;}
+.org-switch .avatar{width:20px;height:20px;border-radius:5px;background:var(--navy-800);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;font-weight:600;}
+.crumb{color:var(--muted); font-size:13px;}
+.crumb b{color:var(--ink); font-weight:600;}
+.topbar-right{margin-left:auto; display:flex; align-items:center; gap:14px;}
+.icon-btn{position:relative; width:34px;height:34px;border-radius:8px;border:1px solid var(--line); background:var(--panel); display:flex;align-items:center;justify-content:center; cursor:pointer; color:var(--navy-800);}
+.icon-btn:hover{background:var(--paper);}
+.badge-dot{position:absolute; top:-3px; right:-3px; background:var(--red); color:#fff; font-size:9.5px; font-weight:700; min-width:15px; height:15px; border-radius:8px; display:flex; align-items:center; justify-content:center; padding:0 3px;}
+.user-chip{display:flex; align-items:center; gap:8px; font-size:13px;}
+.user-chip .avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--blue),var(--cyan)); color:#fff; display:flex;align-items:center;justify-content:center; font-weight:600; font-size:12px;}
+
+.content{flex:1; padding:22px 26px 48px; overflow-x:hidden;}
+.page-head{display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:18px; flex-wrap:wrap;}
+.page-head h1{font-size:22px;}
+.page-head p{margin:4px 0 0; color:var(--muted); font-size:13.5px; max-width:560px;}
+.illustrative{
+  display:inline-flex; align-items:center; gap:6px; font-size:11.5px; color:#8a6d1f;
+  background:#fdf7e8; border:1px solid #f0dfa8; padding:3px 9px; border-radius:20px; margin-bottom:14px;
+}
+
+.btn{display:inline-flex; align-items:center; gap:7px; border:1px solid transparent; border-radius:8px; padding:9px 14px; font-size:13.5px; font-weight:600; cursor:pointer; font-family:inherit;}
+.btn-primary{background:var(--blue); color:#fff;}
+.btn-primary:hover{background:#1a5fba;}
+.btn-ghost{background:var(--panel); border-color:var(--line); color:var(--navy-900);}
+.btn-ghost:hover{background:var(--paper);}
+.btn-sm{padding:6px 10px; font-size:12.5px;}
+
+.grid{display:grid; gap:14px;}
+.kpi-row{grid-template-columns:repeat(4,1fr);}
+.card{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px;}
+.card h3{font-size:13px; font-weight:600;}
+.kpi{display:flex; flex-direction:column; gap:6px;}
+.kpi .label{font-size:12px; color:var(--muted); display:flex; align-items:center; justify-content:space-between;}
+.kpi .value{font-family:var(--font-display); font-size:25px; font-weight:600; color:var(--navy-900);}
+.kpi .delta{font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:3px;}
+.delta.up-bad{color:var(--red);} .delta.down-good{color:var(--green);} .delta.up-good{color:var(--green);}
+
+.pill{display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600; padding:3px 9px; border-radius:20px; white-space:nowrap;}
+.pill-green{background:var(--green-bg); color:var(--green);}
+.pill-amber{background:var(--amber-bg); color:var(--amber);}
+.pill-red{background:var(--red-bg); color:var(--red);}
+.pill-blue{background:#eaf2fd; color:var(--blue);}
+.pill-grey{background:#eef1f6; color:var(--muted);}
+.sev-stripe{width:4px; border-radius:3px; align-self:stretch;}
+.sev-critical{background:var(--red);} .sev-high{background:#d97706;} .sev-medium{background:var(--amber);} .sev-low{background:#9aa8bd;}
+
+table.tbl{width:100%; border-collapse:collapse; font-size:13px;}
+table.tbl th{text-align:left; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-weight:600; padding:9px 12px; border-bottom:1px solid var(--line); background:#fafbfd; position:sticky; top:0;}
+table.tbl td{padding:11px 12px; border-bottom:1px solid #eef1f6; vertical-align:middle;}
+table.tbl tr:hover td{background:#f7f9fc;}
+.tbl-wrap{overflow-x:auto; border:1px solid var(--line); border-radius:12px;}
+.tbl-wrap table.tbl{border:none;}
+.tbl-wrap .tbl th:first-child,.tbl-wrap .tbl td:first-child{padding-left:16px;}
+
+.row{display:flex; gap:14px; flex-wrap:wrap;}
+.col{flex:1; min-width:280px;}
+.toolbar{display:flex; gap:10px; align-items:center; margin-bottom:14px; flex-wrap:wrap;}
+.select, .input{border:1px solid var(--line); border-radius:8px; padding:8px 11px; font-size:13px; background:var(--panel); color:var(--ink); font-family:inherit;}
+.select:focus, .input:focus, button:focus-visible, a.item:focus-visible{outline:2px solid var(--cyan); outline-offset:1px;}
+.search{position:relative;}
+.search input{padding-left:30px; width:220px;}
+.search svg{position:absolute; left:9px; top:50%; transform:translateY(-50%); color:var(--muted);}
+
+.empty{padding:40px 20px; text-align:center; color:var(--muted); border:1px dashed var(--line); border-radius:12px; background:#fafbfd;}
+.empty h4{color:var(--navy-900); margin-bottom:4px;}
+.skeleton{background:linear-gradient(90deg,#eef1f6 25%,#f6f8fb 37%,#eef1f6 63%); background-size:400% 100%; animation:sk 1.4s ease infinite; border-radius:6px;}
+@keyframes sk{0%{background-position:100% 50%;}100%{background-position:0 50%;}}
+
+.chip-list{display:flex; gap:7px; flex-wrap:wrap;}
+.chip{border:1px solid var(--line); background:var(--panel); border-radius:20px; padding:6px 12px; font-size:12.5px; cursor:pointer; color:var(--navy-900);}
+.chip.active{background:var(--navy-900); color:#fff; border-color:var(--navy-900);}
+
+.sparkbar{display:flex; align-items:flex-end; gap:2px; height:28px;}
+.sparkbar i{display:block; width:4px; background:var(--cyan); border-radius:2px;}
+
+.panel-note{background:#eef5ff; border:1px solid #cfe2fb; color:var(--navy-900); border-radius:10px; padding:11px 13px; font-size:12.5px; display:flex; gap:9px;}
+.panel-note.warn{background:var(--amber-bg); border-color:#f0dfa8; color:#7a5a12;}
+.panel-note.crit{background:var(--red-bg); border-color:#f3c7c7; color:#7a1414;}
+
+.bar{height:8px; border-radius:5px; background:#eef1f6; overflow:hidden;}
+.bar > i{display:block; height:100%; border-radius:5px;}
+
+.modal-backdrop{position:fixed; inset:0; background:rgba(10,21,38,.5); display:flex; align-items:center; justify-content:center; z-index:50; padding:20px;}
+.modal{background:#fff; border-radius:14px; max-width:520px; width:100%; padding:22px; box-shadow:0 20px 60px rgba(0,0,0,.25);}
+.modal h3{margin-bottom:8px;}
+.modal p{color:var(--muted); font-size:13.5px; line-height:1.5;}
+.modal .row-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:16px;}
+.hidden{display:none !important;}
+
+.login-wrap{min-height:100vh; display:flex; align-items:center; justify-content:center; background:
+  radial-gradient(circle at 20% 15%, #16304f 0%, var(--navy-950) 45%, var(--navy-950) 100%);}
+.login-card{background:#fff; width:380px; border-radius:16px; padding:34px 30px 28px; box-shadow:0 30px 80px rgba(0,0,0,.35);}
+.login-brand{display:flex; align-items:center; gap:10px; margin-bottom:22px;}
+.login-brand .mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,var(--blue),var(--cyan)); display:flex;align-items:center;justify-content:center;color:#fff;font-family:var(--font-display);font-weight:700;}
+.field{margin-bottom:14px;}
+.field label{display:block; font-size:12.5px; font-weight:600; color:var(--navy-900); margin-bottom:5px;}
+.field input{width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:14px; font-family:inherit;}
+.field input:focus{outline:2px solid var(--cyan); outline-offset:1px; border-color:var(--blue);}
+.login-mfa{font-size:12px; color:var(--muted); display:flex; gap:7px; align-items:flex-start; margin-top:14px; background:var(--paper); border-radius:8px; padding:10px 11px;}
+.err{color:var(--red); font-size:12.5px; margin-top:4px; display:none;}
+.err.show{display:block;}
+
+.org-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; max-width:760px;}
+.org-card{border:1px solid var(--line); border-radius:12px; padding:18px; background:#fff; cursor:pointer; transition:.15s;}
+.org-card:hover{border-color:var(--blue); box-shadow:0 6px 18px rgba(31,111,214,.12);}
+.org-card .avatar{width:40px;height:40px;border-radius:9px;background:var(--navy-800); color:#fff; display:flex; align-items:center;justify-content:center; font-weight:700; font-family:var(--font-display); margin-bottom:10px;}
+.org-card h4{font-size:14.5px;}
+.org-card p{color:var(--muted); font-size:12px; margin:4px 0 0;}
+
+footer.sim-footer{position:fixed; bottom:0; left:232px; right:0; background:var(--navy-950); color:#9fb6d6; font-size:11px; padding:7px 22px; z-index:4; display:flex; justify-content:space-between;}
+@media (max-width:860px){ .rail{display:none;} footer.sim-footer{left:0;} }
+.visually-hidden{position:absolute; width:1px;height:1px;overflow:hidden; clip:rect(0 0 0 0);}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+/* ===================== Sample data (illustrative — Fase 1 prototype) ===================== */
+const ORG = { name:"Rede Exemplo Supermercados", plan:"Enterprise", sitesCount:6 };
+const USER = { name:"Marina Alves", role:"Gestora de Energia", initials:"MA" };
+
+const SITES = [
+  {id:"s1", name:"Loja Centro", region:"Sudeste", type:"Varejo", status:"Ativa", cost:48230, kwh:61900, delta:+4.2, anomalies:2, score:92},
+  {id:"s2", name:"Loja Jardins", region:"Sudeste", type:"Varejo", status:"Ativa", cost:39110, kwh:49880, delta:-1.1, anomalies:0, score:88},
+  {id:"s3", name:"Loja Norte", region:"Nordeste", type:"Varejo", status:"Ativa", cost:52870, kwh:69340, delta:+18.3, anomalies:3, score:61},
+  {id:"s4", name:"CD Distribuição", region:"Sudeste", type:"Logística", status:"Ativa", cost:71500, kwh:103200, delta:+2.8, anomalies:1, score:79},
+  {id:"s5", name:"Loja Sul", region:"Sul", type:"Varejo", status:"Ativa", cost:33420, kwh:41650, delta:-3.4, anomalies:0, score:94},
+  {id:"s6", name:"Loja Leste", region:"Sudeste", type:"Varejo", status:"Manutenção", cost:28950, kwh:36010, delta:+0.6, anomalies:1, score:85},
+];
+
+const ANOMALIES = [
+  {id:"a1", site:"Loja Norte", type:"Consumo noturno elevado", severity:"critical", detected:"2026-12-09", impact:2400, confidence:0.87, status:"Aberta"},
+  {id:"a2", site:"Loja Norte", type:"Pico de demanda", severity:"high", detected:"2026-12-07", impact:980, confidence:0.74, status:"Investigando"},
+  {id:"a3", site:"CD Distribuição", type:"Mudança brusca de padrão", severity:"medium", detected:"2026-12-05", impact:610, confidence:0.68, status:"Aberta"},
+  {id:"a4", site:"Loja Centro", type:"Desvio vs. unidades comparáveis", severity:"medium", detected:"2026-12-03", impact:430, confidence:0.71, status:"Aberta"},
+  {id:"a5", site:"Loja Centro", type:"Consumo noturno elevado", severity:"low", detected:"2026-11-29", impact:120, confidence:0.59, status:"Resolvida"},
+  {id:"a6", site:"Loja Leste", type:"Pico de demanda", severity:"low", detected:"2026-11-27", impact:95, confidence:0.55, status:"Descartada"},
+];
+
+const BILLS = [
+  {id:"b1", site:"Loja Norte", provider:"Energisa", ref:"Nov/2026", amount:46210, status:"Inconsistência", flag:"Tarifa aplicada ≠ tarifa vigente cadastrada"},
+  {id:"b2", site:"Loja Centro", provider:"CPFL", ref:"Nov/2026", amount:48230, status:"Auditada", flag:null},
+  {id:"b3", site:"CD Distribuição", provider:"CPFL", ref:"Nov/2026", amount:71500, status:"Auditada", flag:null},
+  {id:"b4", site:"Loja Jardins", provider:"CPFL", ref:"Nov/2026", amount:39110, status:"Em revisão", flag:"Confiança de extração baixa em 2 campos"},
+  {id:"b5", site:"Loja Sul", provider:"Celesc", ref:"Out/2026", amount:32980, status:"Auditada", flag:null},
+  {id:"b6", site:"Loja Norte", provider:"Energisa", ref:"Out/2026", amount:39450, status:"Disputada", flag:"Multa por ultrapassagem de demanda sem registro de pico correspondente"},
+];
+
+const RECS = [
+  {id:"r1", site:"Loja Norte", title:"Investigar sistema de refrigeração e equipamentos ligados fora do horário", savings:2400, confidence:0.84, score:9.1, status:"Proposta", from:"a1"},
+  {id:"r2", site:"CD Distribuição", title:"Revisar programação de iluminação do pátio de carga", savings:610, confidence:0.7, score:6.4, status:"Aprovada", from:"a3"},
+  {id:"r3", site:"Loja Centro", title:"Calibrar setpoint de climatização nas horas de menor fluxo", savings:430, confidence:0.66, score:5.2, status:"Em andamento", from:"a4"},
+  {id:"r4", site:"Loja Leste", title:"Substituir reatores de iluminação por LED nos corredores 3–6", savings:1150, confidence:0.9, score:8.3, status:"Proposta", from:null},
+];
+
+const NOTIFS = [
+  {id:"n1", sev:"critical", title:"Anomalia crítica em Loja Norte", body:"Consumo noturno 18% acima do padrão histórico.", time:"há 2h"},
+  {id:"n2", sev:"warning", title:"Fatura com inconsistência", body:"Loja Norte · Nov/2026 · tarifa divergente.", time:"há 5h"},
+  {id:"n3", sev:"warning", title:"Plano de ação próximo do prazo", body:"\"Revisar iluminação do pátio\" vence em 2 dias.", time:"ontem"},
+  {id:"n4", sev:"info", title:"Integração restabelecida", body:"Gateway Modbus — CD Distribuição voltou a reportar leituras.", time:"há 1 dia"},
+];
+
+const money = v => "R$ " + v.toLocaleString('pt-BR',{minimumFractionDigits:0,maximumFractionDigits:0});
+const kwh = v => v.toLocaleString('pt-BR') + " kWh";
+const pct = v => (v>0?"+":"") + v.toFixed(1) + "%";
+
+/* ===================== Shell / router ===================== */
+const NAV = [
+  {group:"Visão geral", items:[
+    {hash:"dashboard", label:"Dashboard executivo", icon:"grid"},
+    {hash:"portfolio", label:"Portfólio de unidades", icon:"layers"},
+  ]},
+  {group:"Faturas", items:[
+    {hash:"bills", label:"Auditoria de faturas", icon:"file"},
+  ]},
+  {group:"Inteligência", items:[
+    {hash:"anomalies", label:"Central de anomalias", icon:"alert"},
+    {hash:"recommendations", label:"Recomendações de eficiência", icon:"bulb"},
+  ]},
+  {group:"Gestão", items:[
+    {hash:"reports", label:"Relatórios executivos", icon:"doc"},
+  ]},
+];
+
+const ICONS = {
+  grid:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+  layers:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>',
+  file:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z"/><path d="M14 2v6h6"/></svg>',
+  alert:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+  bulb:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.3.3.5.7.5 1.1V17h7v-1.2c0-.4.2-.8.5-1.1A7 7 0 0 0 12 2Z"/></svg>',
+  doc:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>',
+  bell:'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
+  search:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  chevron:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>',
+};
+const openAnomalies = ANOMALIES.filter(a=>a.status==="Aberta"||a.status==="Investigando").length;
+const criticalNotifs = NOTIFS.filter(n=>n.sev==="critical").length;
+
+function shellHTML(activeHash, bodyHTML){
+  const groups = NAV.map(g=>`
+    <div class="rail-group">
+      <div class="rail-group-label">${g.group}</div>
+      ${g.items.map(it=>`<a class="item ${it.hash===activeHash?'active':''}" href="#${it.hash}"><span class="dot"></span>${ICONS[it.icon]}<span>${it.label}</span></a>`).join('')}
+    </div>`).join('');
+  const titles = {dashboard:"Dashboard executivo", portfolio:"Portfólio de unidades", bills:"Auditoria de faturas",
+    anomalies:"Central de anomalias", recommendations:"Recomendações de eficiência", reports:"Relatórios executivos",
+    "site-detail":"Detalhe da unidade", "anomaly-detail":"Detalhamento de anomalia"};
+  const crumb = titles[activeHash] || "";
+  return `
+  <div class="shell">
+    <aside class="rail">
+      <div class="rail-brand"><div class="mark">V</div><strong>VoltAI Enterprise</strong></div>
+      <nav>${groups}</nav>
+      <div class="rail-foot">Protótipo navegável · Fase 1<br>Plano: ${ORG.plan}</div>
+    </aside>
+    <div class="main">
+      <div class="topbar">
+        <div class="org-switch" id="orgSwitch"><span class="avatar">${ORG.name.slice(0,2).toUpperCase()}</span>${ORG.name} ${ICONS.chevron}</div>
+        <div class="crumb">/ <b>${crumb}</b></div>
+        <div class="topbar-right">
+          <button class="icon-btn" id="bellBtn" aria-label="Notificações">${ICONS.bell}${criticalNotifs?`<span class="badge-dot">${NOTIFS.length}</span>`:''}</button>
+          <div class="user-chip"><span class="avatar">${USER.initials}</span><div><div>${USER.name}</div></div></div>
+        </div>
+      </div>
+      <div class="content">${bodyHTML}</div>
+    </div>
+  </div>
+  <footer class="sim-footer"><span>Dados ilustrativos — protótipo de validação de fluxo, Fase 1 (sem cálculo real)</span><span>${ORG.name} · ${ORG.sitesCount} unidades</span></footer>
+  <div id="notifPanel" class="hidden" style="position:fixed; top:58px; right:22px; width:340px; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 16px 40px rgba(0,0,0,.18); z-index:40; overflow:hidden;">
+    <div style="padding:12px 14px; border-bottom:1px solid var(--line); font-weight:600; font-size:13px; display:flex; justify-content:space-between;">Notificações<span class="pill pill-blue">${NOTIFS.length} novas</span></div>
+    <div style="max-height:360px; overflow-y:auto;">
+      ${NOTIFS.map(n=>`<div style="display:flex; gap:10px; padding:11px 14px; border-bottom:1px solid #f1f3f7;">
+        <span class="sev-stripe sev-${n.sev==='critical'?'critical':n.sev==='warning'?'medium':'low'}"></span>
+        <div><div style="font-size:12.5px; font-weight:600;">${n.title}</div><div style="font-size:12px; color:var(--muted); margin-top:2px;">${n.body}</div><div style="font-size:11px; color:#97a5ba; margin-top:3px;">${n.time}</div></div>
+      </div>`).join('')}
+    </div>
+  </div>
+  `;
+}
+
+function render(){
+  let hash = location.hash.replace('#','') || 'dashboard';
+  let [base, arg] = hash.split(':');
+  const app = document.getElementById('app');
+  if(base==='login'){ app.innerHTML = loginScreen(); bindLogin(); return; }
+  if(base==='org-select'){ app.innerHTML = orgSelectScreen(); bindOrgSelect(); return; }
+
+  let body = '';
+  if(base==='dashboard') body = dashboardScreen();
+  else if(base==='portfolio') body = portfolioScreen();
+  else if(base==='site-detail') body = siteDetailScreen(arg);
+  else if(base==='bills') body = billsScreen();
+  else if(base==='anomalies') body = anomaliesScreen();
+  else if(base==='anomaly-detail') body = anomalyDetailScreen(arg);
+  else if(base==='recommendations') body = recommendationsScreen();
+  else if(base==='reports') body = reportsScreen();
+  else body = dashboardScreen();
+
+  app.innerHTML = shellHTML(base, body);
+  bindShellGlobal();
+  if(base==='dashboard') bindDashboard();
+  if(base==='portfolio') bindPortfolio();
+  if(base==='site-detail') bindSiteDetail(arg);
+  if(base==='bills') bindBills();
+  if(base==='anomalies') bindAnomalies();
+  if(base==='recommendations') bindRecommendations();
+  if(base==='reports') bindReports();
+}
+
+function bindShellGlobal(){
+  const bell = document.getElementById('bellBtn');
+  const panel = document.getElementById('notifPanel');
+  bell?.addEventListener('click', e=>{ e.stopPropagation(); panel.classList.toggle('hidden'); });
+  document.addEventListener('click', ()=> panel && panel.classList.add('hidden'));
+  document.getElementById('orgSwitch')?.addEventListener('click', ()=>{ location.hash = 'org-select'; });
+}
+
+/* ===================== Login ===================== */
+function loginScreen(){
+  return `<div class="login-wrap">
+    <form class="login-card" id="loginForm">
+      <div class="login-brand"><div class="mark">V</div><div><h1 style="font-size:17px;">VoltAI Enterprise</h1><div style="font-size:11.5px; color:var(--muted);">Energy Intelligence &amp; Management</div></div></div>
+      <div class="field"><label for="email">E-mail corporativo</label><input id="email" type="email" placeholder="voce@empresa.com" value="marina.alves@redeexemplo.com" required></div>
+      <div class="field"><label for="pass">Senha</label><input id="pass" type="password" placeholder="••••••••" value="••••••••" required>
+        <div class="err" id="loginErr">Credenciais inválidas no ambiente real — login simulado para fins de protótipo.</div>
+      </div>
+      <button class="btn btn-primary" type="submit" style="width:100%; justify-content:center;">Entrar</button>
+      <button class="btn btn-ghost" type="button" id="ssoBtn" style="width:100%; justify-content:center; margin-top:9px;">Entrar com SSO corporativo</button>
+      <div class="login-mfa">🔒 Autenticação multifator é aplicada pelo provedor de identidade (OIDC) após este passo, antes de liberar o acesso à organização.</div>
+    </form>
+  </div>`;
+}
+function bindLogin(){
+  document.getElementById('loginForm').addEventListener('submit', e=>{ e.preventDefault(); location.hash='org-select'; });
+  document.getElementById('ssoBtn').addEventListener('click', ()=>{ location.hash='org-select'; });
+}
+
+/* ===================== Org select ===================== */
+function orgSelectScreen(){
+  const orgs = [ {n:ORG.name, s:"6 unidades · Plano Enterprise", mine:true}, {n:"Rede Exemplo Farma", s:"3 unidades · Plano Professional"} ];
+  return `<div class="login-wrap" style="background:var(--paper);">
+    <div style="max-width:780px; width:100%;">
+      <h1 style="margin-bottom:4px;">Selecione uma organização</h1>
+      <p style="color:var(--muted); font-size:13.5px; margin-bottom:20px;">Sua conta tem acesso a mais de uma organização VoltAI.</p>
+      <div class="org-grid">
+        ${orgs.map((o,i)=>`<div class="org-card" data-i="${i}"><div class="avatar">${o.n.slice(0,2).toUpperCase()}</div><h4>${o.n}</h4><p>${o.s}</p></div>`).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+function bindOrgSelect(){
+  document.querySelectorAll('.org-card').forEach(c=> c.addEventListener('click', ()=>{ location.hash='dashboard'; }));
+}
+
+/* ===================== Dashboard executivo ===================== */
+function dashboardScreen(){
+  const totalCost = SITES.reduce((a,s)=>a+s.cost,0);
+  const totalKwh = SITES.reduce((a,s)=>a+s.kwh,0);
+  const verifiedSavings = 3840;
+  const ranked = [...SITES].sort((a,b)=>a.score-b.score);
+  return `
+  <div class="page-head">
+    <div><h1>Dashboard executivo</h1><p>Visão consolidada de custo, consumo e desempenho de todas as unidades no período atual.</p></div>
+    <div class="toolbar"><select class="select"><option>Dezembro / 2026</option><option>Novembro / 2026</option></select><button class="btn btn-ghost btn-sm">Comparar período</button></div>
+  </div>
+  <span class="illustrative">● Dados ilustrativos para validação de fluxo</span>
+  <div class="grid kpi-row" style="margin-bottom:16px;">
+    <div class="card kpi"><div class="label">Custo total do mês <span>⚡</span></div><div class="value tnum">${money(totalCost)}</div><div class="delta up-bad">▲ 3,8% vs. mês anterior</div></div>
+    <div class="card kpi"><div class="label">Consumo total</div><div class="value tnum">${(totalKwh/1000).toFixed(0)} MWh</div><div class="delta up-bad">▲ 2,1% vs. mês anterior</div></div>
+    <div class="card kpi"><div class="label">Economia verificada (M&amp;V)</div><div class="value tnum">${money(verifiedSavings)}</div><div class="delta down-good">▼ período de 90 dias</div></div>
+    <div class="card kpi"><div class="label">Anomalias abertas</div><div class="value tnum">${openAnomalies}</div><div class="delta up-bad">precisam de atenção</div></div>
+  </div>
+  <div class="row" style="margin-bottom:16px;">
+    <div class="card col" style="flex:2;">
+      <h3 style="margin-bottom:10px;">Custo de energia — últimos 6 meses (consolidado)</h3>
+      <canvas id="trendChart" height="150"></canvas>
+    </div>
+    <div class="card col">
+      <h3 style="margin-bottom:10px;">Composição do custo (mês)</h3>
+      <canvas id="mixChart" height="150"></canvas>
+    </div>
+  </div>
+  <div class="card">
+    <h3 style="margin-bottom:10px;">Ranking de unidades — menor desempenho primeiro</h3>
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>Unidade</th><th>Região</th><th>Custo</th><th>Variação</th><th>Score energético</th><th>Anomalias</th><th></th></tr></thead>
+      <tbody>${ranked.map(s=>`<tr>
+        <td><a href="#site-detail:${s.id}" style="font-weight:600; text-decoration:none; color:var(--navy-900);">${s.name}</a></td>
+        <td>${s.region}</td>
+        <td class="tnum">${money(s.cost)}</td>
+        <td class="tnum ${s.delta>0?'delta up-bad':'delta down-good'}" style="display:inline-flex;">${pct(s.delta)}</td>
+        <td><div style="display:flex; align-items:center; gap:8px;"><div class="bar" style="width:70px;"><i style="width:${s.score}%; background:${s.score<70?'var(--red)':s.score<85?'var(--amber)':'var(--green)'};"></i></div><span class="tnum">${s.score}</span></div></td>
+        <td>${s.anomalies>0?`<span class="pill pill-red">${s.anomalies}</span>`:`<span class="pill pill-green">0</span>`}</td>
+        <td><a href="#site-detail:${s.id}" class="btn btn-ghost btn-sm">Ver</a></td>
+      </tr>`).join('')}</tbody>
+    </table></div>
+  </div>`;
+}
+function bindDashboard(){
+  new Chart(document.getElementById('trendChart'), {type:'line', data:{
+    labels:['Jul','Ago','Set','Out','Nov','Dez'],
+    datasets:[{label:'Custo (R$ mil)', data:[262,249,258,271,270,274], borderColor:'#1f6fd6', backgroundColor:'rgba(31,111,214,.08)', fill:true, tension:.35, pointRadius:3}]
+  }, options:{plugins:{legend:{display:false}}, scales:{y:{beginAtZero:false, ticks:{color:'#5b6b82'}}, x:{ticks:{color:'#5b6b82'}}}}});
+  new Chart(document.getElementById('mixChart'), {type:'doughnut', data:{
+    labels:['Energia','Demanda','Impostos','Multas/outros'],
+    datasets:[{data:[68,19,10,3], backgroundColor:['#1f6fd6','#0ea5c0','#9aa8bd','#b45309']}]
+  }, options:{plugins:{legend:{position:'bottom', labels:{boxWidth:10, color:'#5b6b82', font:{size:11}}}}}});
+}
+
+/* ===================== Portfólio de unidades ===================== */
+function portfolioScreen(){
+  return `
+  <div class="page-head"><div><h1>Portfólio de unidades</h1><p>Todas as unidades consumidoras da organização, com filtros por região, tipo e status.</p></div>
+    <a class="btn btn-primary" href="javascript:void(0)" id="newSiteBtn">+ Nova unidade</a></div>
+  <div class="toolbar">
+    <div class="search">${ICONS.search}<input class="input" id="siteSearch" placeholder="Buscar unidade..."></div>
+    <select class="select" id="regionFilter"><option value="">Todas as regiões</option><option>Sudeste</option><option>Nordeste</option><option>Sul</option></select>
+    <select class="select" id="statusFilter"><option value="">Todos os status</option><option>Ativa</option><option>Manutenção</option></select>
+  </div>
+  <div id="portfolioBody"></div>`;
+}
+function bindPortfolio(){
+  const renderTable = ()=>{
+    const q = document.getElementById('siteSearch').value.toLowerCase();
+    const region = document.getElementById('regionFilter').value;
+    const status = document.getElementById('statusFilter').value;
+    const filtered = SITES.filter(s => s.name.toLowerCase().includes(q) && (!region||s.region===region) && (!status||s.status===status));
+    const host = document.getElementById('portfolioBody');
+    if(filtered.length===0){
+      host.innerHTML = `<div class="empty"><h4>Nenhuma unidade encontrada</h4><p>Ajuste os filtros ou cadastre uma nova unidade.</p></div>`;
+      return;
+    }
+    host.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));">
+      ${filtered.map(s=>`<div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+          <div><h3 style="font-size:14.5px;">${s.name}</h3><div style="font-size:12px; color:var(--muted); margin-top:2px;">${s.region} · ${s.type}</div></div>
+          <span class="pill ${s.status==='Ativa'?'pill-green':'pill-amber'}">${s.status}</span>
+        </div>
+        <div style="display:flex; justify-content:space-between; margin:14px 0 10px;">
+          <div><div style="font-size:11px; color:var(--muted);">Custo mês</div><div class="tnum" style="font-weight:600;">${money(s.cost)}</div></div>
+          <div><div style="font-size:11px; color:var(--muted);">Consumo</div><div class="tnum" style="font-weight:600;">${kwh(s.kwh)}</div></div>
+          <div><div style="font-size:11px; color:var(--muted);">Variação</div><div class="tnum" style="font-weight:600; color:${s.delta>0?'var(--red)':'var(--green)'};">${pct(s.delta)}</div></div>
+        </div>
+        <a class="btn btn-ghost btn-sm" style="width:100%; justify-content:center;" href="#site-detail:${s.id}">Ver detalhes</a>
+      </div>`).join('')}
+    </div>`;
+  };
+  document.getElementById('siteSearch').addEventListener('input', renderTable);
+  document.getElementById('regionFilter').addEventListener('change', renderTable);
+  document.getElementById('statusFilter').addEventListener('change', renderTable);
+  document.getElementById('newSiteBtn').addEventListener('click', ()=> openModal('Nova unidade', 'Em produção, este botão abre o formulário de cadastro (tela 5) com validação de área, tipo e demanda contratada antes de salvar.'));
+  renderTable();
+}
+
+/* ===================== Detalhe da unidade ===================== */
+function siteDetailScreen(id){
+  const s = SITES.find(x=>x.id===id) || SITES[0];
+  const siteAnomalies = ANOMALIES.filter(a=>a.site===s.name);
+  return `
+  <div class="page-head"><div>
+    <a href="#portfolio" style="font-size:12.5px; color:var(--muted); text-decoration:none;">← Portfólio de unidades</a>
+    <h1 style="margin-top:6px;">${s.name}</h1><p>${s.region} · ${s.type} · <span class="pill ${s.status==='Ativa'?'pill-green':'pill-amber'}" style="margin-left:4px;">${s.status}</span></p>
+  </div></div>
+  <div class="grid kpi-row" style="margin-bottom:16px;">
+    <div class="card kpi"><div class="label">Custo (mês)</div><div class="value tnum">${money(s.cost)}</div></div>
+    <div class="card kpi"><div class="label">Consumo (mês)</div><div class="value tnum">${kwh(s.kwh)}</div></div>
+    <div class="card kpi"><div class="label">Variação vs. período anterior</div><div class="value tnum" style="color:${s.delta>0?'var(--red)':'var(--green)'};">${pct(s.delta)}</div></div>
+    <div class="card kpi"><div class="label">Score energético</div><div class="value tnum">${s.score}<span style="font-size:14px; color:var(--muted);">/100</span></div></div>
+  </div>
+  <div class="row" style="margin-bottom:16px;">
+    <div class="card col" style="flex:2;"><h3 style="margin-bottom:10px;">Consumo por hora — último dia útil</h3><canvas id="siteChart" height="140"></canvas></div>
+    <div class="card col">
+      <h3 style="margin-bottom:10px;">Medidores</h3>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <div class="panel-note"><span>📡</span><div><b>Medidor de faturamento</b><br>Última leitura: há 14 min · status saudável</div></div>
+        <div class="panel-note warn"><span>⚠️</span><div><b>Submedidor — Refrigeração</b><br>Sem leitura há 6h — verificar conector Modbus</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h3 style="margin-bottom:10px;">Anomalias desta unidade</h3>
+    ${siteAnomalies.length? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tipo</th><th>Severidade</th><th>Detectada</th><th>Impacto estimado</th><th>Status</th></tr></thead>
+      <tbody>${siteAnomalies.map(a=>`<tr><td><a href="#anomaly-detail:${a.id}" style="color:var(--navy-900); text-decoration:none; font-weight:600;">${a.type}</a></td><td>${sevPill(a.severity)}</td><td>${a.detected}</td><td class="tnum">${money(a.impact)}</td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="empty"><h4>Nenhuma anomalia registrada</h4><p>Esta unidade está dentro do padrão esperado no período.</p></div>`}
+  </div>`;
+}
+function bindSiteDetail(id){
+  new Chart(document.getElementById('siteChart'), {type:'bar', data:{
+    labels:['6h','8h','10h','12h','14h','16h','18h','20h','22h','0h','2h','4h'],
+    datasets:[{label:'kWh', data:[18,34,52,61,58,55,63,49,31,22,19,17], backgroundColor:'#0ea5c0'}]
+  }, options:{plugins:{legend:{display:false}}, scales:{y:{ticks:{color:'#5b6b82'}}, x:{ticks:{color:'#5b6b82'}}}}});
+}
+
+/* ===================== Auditoria de faturas ===================== */
+function billsScreen(){
+  return `
+  <div class="page-head"><div><h1>Auditoria de faturas</h1><p>Faturas importadas, com extração automática e fila de revisão para campos de baixa confiança.</p></div>
+    <a class="btn btn-primary" href="javascript:void(0)" id="uploadBillBtn">+ Importar fatura</a></div>
+  <div class="toolbar chip-list" id="billFilters">
+    <div class="chip active" data-f="">Todas (${BILLS.length})</div>
+    <div class="chip" data-f="Inconsistência">Inconsistência (${BILLS.filter(b=>b.status==='Inconsistência').length})</div>
+    <div class="chip" data-f="Em revisão">Em revisão (${BILLS.filter(b=>b.status==='Em revisão').length})</div>
+    <div class="chip" data-f="Disputada">Disputada (${BILLS.filter(b=>b.status==='Disputada').length})</div>
+    <div class="chip" data-f="Auditada">Auditada (${BILLS.filter(b=>b.status==='Auditada').length})</div>
+  </div>
+  <div id="billsBody"><div class="card" style="padding:0;"><div class="tbl-wrap"><table class="tbl"><tbody>
+    ${[1,2,3,4].map(()=>`<tr><td colspan="6" style="padding:14px 16px;"><div class="skeleton" style="height:16px; width:${60+Math.random()*30|0}%;"></div></td></tr>`).join('')}
+  </tbody></table></div></div></div>`;
+}
+function bindBills(){
+  let active = '';
+  const renderBills = ()=>{
+    const host = document.getElementById('billsBody');
+    const filtered = BILLS.filter(b=> !active || b.status===active);
+    if(filtered.length===0){ host.innerHTML = `<div class="empty"><h4>Nenhuma fatura neste filtro</h4><p>Tente outro status.</p></div>`; return; }
+    host.innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Unidade</th><th>Concessionária</th><th>Referência</th><th>Valor</th><th>Status</th><th>Observação</th><th></th></tr></thead>
+    <tbody>${filtered.map(b=>`<tr>
+      <td style="font-weight:600;">${b.site}</td><td>${b.provider}</td><td>${b.ref}</td><td class="tnum">${money(b.amount)}</td>
+      <td>${billStatusPill(b.status)}</td>
+      <td style="color:var(--muted); font-size:12.5px; max-width:260px;">${b.flag||'—'}</td>
+      <td><button class="btn btn-ghost btn-sm" data-id="${b.id}">Revisar</button></td>
+    </tr>`).join('')}</tbody></table></div>`;
+    host.querySelectorAll('button[data-id]').forEach(btn=> btn.addEventListener('click', ()=>{
+      const b = BILLS.find(x=>x.id===btn.dataset.id);
+      openModal(`Fatura — ${b.site} (${b.ref})`, `Valor: ${money(b.amount)} · Status: ${b.status}.${b.flag?` Observação do auditor: "${b.flag}".`:''}<br><br>Em produção, esta tela mostra o PDF original ao lado dos campos extraídos, com indicação de confiança por campo e histórico de revisão.`);
+    }));
+  };
+  document.querySelectorAll('#billFilters .chip').forEach(chip=> chip.addEventListener('click', ()=>{
+    document.querySelectorAll('#billFilters .chip').forEach(c=>c.classList.remove('active'));
+    chip.classList.add('active'); active = chip.dataset.f; renderBills();
+  }));
+  document.getElementById('uploadBillBtn').addEventListener('click', ()=> openModal('Importar fatura', 'Em produção, este botão abre o upload de PDF/planilha, cria um lote de ingestão e enfileira o parsing assíncrono — a fatura só entra nos cálculos depois de auditada.'));
+  setTimeout(renderBills, 550);
+}
+function billStatusPill(s){
+  const map = {"Auditada":"pill-green","Em revisão":"pill-blue","Inconsistência":"pill-amber","Disputada":"pill-red"};
+  return `<span class="pill ${map[s]||'pill-grey'}">${s}</span>`;
+}
+
+/* ===================== Central de anomalias ===================== */
+function anomaliesScreen(){
+  return `
+  <div class="page-head"><div><h1>Central de anomalias</h1><p>Consumo fora do padrão detectado automaticamente, classificado por severidade e impacto financeiro estimado.</p></div></div>
+  <div class="toolbar chip-list" id="anFilters">
+    <div class="chip active" data-f="">Todas</div>
+    <div class="chip" data-f="critical">Crítica</div>
+    <div class="chip" data-f="high">Alta</div>
+    <div class="chip" data-f="medium">Média</div>
+    <div class="chip" data-f="low">Baixa</div>
+  </div>
+  <div id="anBody"></div>`;
+}
+function sevPill(sev){
+  const map = {critical:["pill-red","Crítica"], high:["pill-amber","Alta"], medium:["pill-amber","Média"], low:["pill-grey","Baixa"]};
+  const [c,l] = map[sev]||["pill-grey",sev]; return `<span class="pill ${c}">${l}</span>`;
+}
+function statusPill(s){
+  const map = {"Aberta":"pill-blue","Investigando":"pill-amber","Resolvida":"pill-green","Descartada":"pill-grey"};
+  return `<span class="pill ${map[s]||'pill-grey'}">${s}</span>`;
+}
+function bindAnomalies(){
+  let active='';
+  const renderList = ()=>{
+    const host = document.getElementById('anBody');
+    const filtered = ANOMALIES.filter(a=>!active||a.severity===active);
+    if(filtered.length===0){ host.innerHTML = `<div class="empty"><h4>Nenhuma anomalia nesta severidade</h4><p>Tudo certo por aqui.</p></div>`; return; }
+    host.innerHTML = filtered.map(a=>`
+      <a href="#anomaly-detail:${a.id}" style="text-decoration:none; color:inherit; display:flex; gap:12px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:10px;">
+        <span class="sev-stripe sev-${a.severity}"></span>
+        <div style="flex:1;">
+          <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <div><b>${a.type}</b> <span style="color:var(--muted); font-size:12.5px;">· ${a.site}</span></div>
+            ${sevPill(a.severity)}
+          </div>
+          <div style="font-size:12.5px; color:var(--muted); margin-top:6px; display:flex; gap:16px; flex-wrap:wrap;">
+            <span>Detectada em ${a.detected}</span><span>Impacto estimado: <b class="tnum">${money(a.impact)}</b></span><span>Confiança: ${(a.confidence*100).toFixed(0)}%</span><span>${statusPill(a.status)}</span>
+          </div>
+        </div>
+      </a>`).join('');
+  };
+  document.querySelectorAll('#anFilters .chip').forEach(chip=> chip.addEventListener('click', ()=>{
+    document.querySelectorAll('#anFilters .chip').forEach(c=>c.classList.remove('active'));
+    chip.classList.add('active'); active = chip.dataset.f; renderList();
+  }));
+  renderList();
+}
+
+/* ===================== Detalhamento de anomalia ===================== */
+function anomalyDetailScreen(id){
+  const a = ANOMALIES.find(x=>x.id===id) || ANOMALIES[0];
+  return `
+  <div class="page-head"><div>
+    <a href="#anomalies" style="font-size:12.5px; color:var(--muted); text-decoration:none;">← Central de anomalias</a>
+    <h1 style="margin-top:6px;">${a.type}</h1><p>${a.site} · detectada em ${a.detected}</p>
+  </div>
+  <div style="display:flex; gap:8px;">${sevPill(a.severity)}${statusPill(a.status)}</div></div>
+
+  <div class="row" style="margin-bottom:16px;">
+    <div class="card col" style="flex:2;"><h3 style="margin-bottom:10px;">Consumo esperado vs. real</h3><canvas id="anChart" height="150"></canvas></div>
+    <div class="card col">
+      <h3 style="margin-bottom:10px;">Resumo</h3>
+      <div style="display:flex; flex-direction:column; gap:10px; font-size:13px;">
+        <div><span style="color:var(--muted);">Impacto financeiro estimado</span><div class="tnum" style="font-weight:700; font-size:18px;">${money(a.impact)}</div></div>
+        <div><span style="color:var(--muted);">Nível de confiança</span><div class="bar" style="margin-top:4px;"><i style="width:${a.confidence*100}%; background:var(--blue);"></i></div></div>
+        <div><span style="color:var(--muted);">Metodologia</span><div>v1.2 · detecção estatística + comparação entre unidades</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px;">
+    <h3 style="margin-bottom:8px;">Explicação</h3>
+    <p style="font-size:14px; line-height:1.6; color:var(--ink);">${a.site} apresentou <b>${a.type.toLowerCase()}</b> no período analisado, com desvio significativo em relação ao padrão histórico comparável. O desvio representa impacto financeiro estimado de <b class="tnum">${money(a.impact)}</b> no período. Recomenda-se investigar o sistema de refrigeração e os equipamentos que permaneceram ligados fora do horário operacional.</p>
+    <div class="panel-note"><span>ℹ️</span><div>Números ilustrativos. Em produção, todo valor acima é calculado a partir de <code>meter_readings</code>/<code>energy_bills</code> e da tarifa vigente — nunca gerado por um modelo de linguagem.</div></div>
+  </div>
+
+  <div class="row">
+    <div class="card col"><h3 style="margin-bottom:8px;">Premissas</h3><ul style="margin:0; padding-left:18px; font-size:13px; color:var(--ink); line-height:1.7;">
+      <li>Comparação com a média móvel de 8 semanas da mesma unidade.</li>
+      <li>Unidades de referência: lojas de porte e perfil de ocupação equivalentes.</li>
+      <li>Tarifa vigente no período aplicada ao cálculo de impacto.</li>
+    </ul></div>
+    <div class="card col"><h3 style="margin-bottom:8px;">Fontes de dados</h3><ul style="margin:0; padding-left:18px; font-size:13px; color:var(--ink); line-height:1.7;">
+      <li>Leituras do medidor de faturamento (intervalo de 15 min)</li>
+      <li>Fatura auditada do período de referência</li>
+      <li>Cadastro de tarifa vigente</li>
+    </ul></div>
+  </div>
+  <div style="display:flex; gap:10px; margin-top:16px;">
+    <button class="btn btn-primary" id="createRecBtn">Criar recomendação a partir desta anomalia</button>
+    <button class="btn btn-ghost" id="resolveBtn">Marcar como investigando</button>
+  </div>`;
+}
+function bindAnomalyDetail(){}
+document.addEventListener('click', e=>{
+  if(e.target && e.target.id==='createRecBtn') location.hash='recommendations';
+  if(e.target && e.target.id==='resolveBtn') openModal('Registrar nota de causa', 'Em produção, uma anomalia não pode ser marcada como "investigando" ou "resolvida" sem uma nota de causa registrada — a ação fica auditável em audit_logs.');
+});
+function bindDetailChart(id){
+  const a = ANOMALIES.find(x=>x.id===id) || ANOMALIES[0];
+  const ctxEl = document.getElementById('anChart');
+  if(!ctxEl) return;
+  new Chart(ctxEl, {type:'line', data:{
+    labels:['-6d','-5d','-4d','-3d','-2d','-1d','Hoje'],
+    datasets:[
+      {label:'Esperado', data:[40,41,39,42,40,41,40], borderColor:'#9aa8bd', borderDash:[5,4], pointRadius:0},
+      {label:'Real', data:[41,43,46,50,55,61,66], borderColor:'#b91c1c', backgroundColor:'rgba(185,28,28,.08)', fill:true, tension:.3, pointRadius:3}
+    ]
+  }, options:{plugins:{legend:{position:'bottom', labels:{color:'#5b6b82', boxWidth:10, font:{size:11}}}}, scales:{y:{ticks:{color:'#5b6b82'}}, x:{ticks:{color:'#5b6b82'}}}}});
+}
+
+/* ===================== Recomendações ===================== */
+function recommendationsScreen(){
+  const ranked = [...RECS].sort((a,b)=>b.score-a.score);
+  return `
+  <div class="page-head"><div><h1>Recomendações de eficiência</h1><p>Oportunidades priorizadas por impacto financeiro, confiança e facilidade de implementação.</p></div></div>
+  <div class="grid" style="grid-template-columns:1fr;">
+    ${ranked.map(r=>`<div class="card" style="display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap;">
+      <div style="flex:0 0 64px; text-align:center;"><div style="font-family:var(--font-display); font-size:22px; font-weight:700; color:var(--navy-900);">${r.score.toFixed(1)}</div><div style="font-size:10.5px; color:var(--muted); text-transform:uppercase;">score</div></div>
+      <div style="flex:1; min-width:220px;">
+        <div style="font-weight:600; font-size:14px;">${r.title}</div>
+        <div style="font-size:12.5px; color:var(--muted); margin-top:3px;">${r.site}${r.from?` · originada da anomalia <a href="#anomaly-detail:${r.from}" style="color:var(--blue);">${r.from}</a>`:' · identificada por análise de eficiência direta'}</div>
+        <div style="display:flex; gap:16px; margin-top:10px; font-size:12.5px;">
+          <span>Economia estimada: <b class="tnum">${money(r.savings)}</b></span>
+          <span>Confiança: ${(r.confidence*100).toFixed(0)}%</span>
+          <span>${recStatusPill(r.status)}</span>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost btn-sm" data-plan="${r.id}">Criar plano de ação</button>
+      </div>
+    </div>`).join('')}
+  </div>`;
+}
+function recStatusPill(s){
+  const map = {"Proposta":"pill-blue","Aprovada":"pill-amber","Em andamento":"pill-amber","Concluída":"pill-green","Rejeitada":"pill-grey"};
+  return `<span class="pill ${map[s]||'pill-grey'}">${s}</span>`;
+}
+function bindRecommendations(){
+  document.querySelectorAll('button[data-plan]').forEach(btn=> btn.addEventListener('click', ()=>{
+    openModal('Novo plano de ação', 'Em produção, este botão cria o plano de ação com responsável e prazo, registra automaticamente a linha de base energética da unidade, e passa a aparecer em "Planos de ação" (tela 18) até ser concluído e verificado em Medição e Verificação (tela 19).');
+  }));
+}
+
+/* ===================== Relatórios ===================== */
+function reportsScreen(){
+  const reports = [
+    {t:"Relatório executivo mensal", d:"Indicadores financeiros, ranking de unidades e economia verificada.", fmt:["PDF","XLSX"]},
+    {t:"Relatório técnico de anomalias", d:"Todas as anomalias do período com explicação, premissas e fontes.", fmt:["PDF","CSV"]},
+    {t:"Relatório de auditoria de faturas", d:"Histórico de auditoria, inconsistências e disputas por unidade.", fmt:["XLSX","CSV"]},
+  ];
+  return `
+  <div class="page-head"><div><h1>Relatórios executivos</h1><p>Gere relatórios para apresentação à diretoria ou para auditoria — todo número é rastreável até o dado de origem.</p></div></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
+    ${reports.map((r,i)=>`<div class="card">
+      <h3 style="font-size:14.5px; margin-bottom:6px;">${r.t}</h3>
+      <p style="font-size:12.5px; color:var(--muted); margin:0 0 14px;">${r.d}</p>
+      <div style="display:flex; gap:8px;">${r.fmt.map(f=>`<button class="btn btn-ghost btn-sm" data-export="${i}-${f}">Exportar ${f}</button>`).join('')}</div>
+    </div>`).join('')}
+  </div>`;
+}
+function bindReports(){
+  document.querySelectorAll('button[data-export]').forEach(btn=> btn.addEventListener('click', ()=>{
+    openModal('Exportação simulada', 'Downloads reais ficam disponíveis no ambiente de produção. Aqui está um resumo do que o arquivo conteria, com rastreabilidade de cada número até sua tabela de origem (energy_bills, meter_readings ou savings_measurements).', true);
+  }));
+}
+
+/* ===================== Modal helper ===================== */
+function openModal(title, body, copyable){
+  const existing = document.getElementById('modalRoot'); if(existing) existing.remove();
+  const el = document.createElement('div');
+  el.id = 'modalRoot'; el.className = 'modal-backdrop';
+  el.innerHTML = `<div class="modal"><h3>${title}</h3><p>${body}</p>
+    <div class="row-actions">${copyable?'<button class="btn btn-ghost" id="copyBtn">Copiar resumo</button>':''}<button class="btn btn-primary" id="closeModal">Entendi</button></div></div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', e=>{ if(e.target===el) el.remove(); });
+  document.getElementById('closeModal').addEventListener('click', ()=> el.remove());
+  document.getElementById('copyBtn')?.addEventListener('click', e=>{
+    navigator.clipboard?.writeText(title+' — '+body.replace(/<[^>]+>/g,'')).catch(()=>{});
+    e.target.textContent = 'Copiado ✓';
+  });
+}
+
+/* ===================== Boot ===================== */
+window.addEventListener('hashchange', render);
+window.addEventListener('DOMContentLoaded', ()=>{
+  if(!location.hash) location.hash = 'login';
+  render();
+  // hook per-screen chart binders that depend on dynamic ids
+  const origRender = render;
+});
+// patch render to also bind anomaly-detail chart (needs to run after DOM insert)
+const _render = render;
+render = function(){
+  _render();
+  const hash = location.hash.replace('#','') || 'dashboard';
+  const [base, arg] = hash.split(':');
+  if(base==='anomaly-detail') bindDetailChart(arg);
+};
+if(document.readyState !== 'loading'){ if(!location.hash) location.hash='login'; render(); }
+</script>
+</body>
+</html>
