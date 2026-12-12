@@ -1,3 +1,4 @@
 from app.models.base import Base  # noqa: F401
 # Each model module below registers itself on Base.metadata by being imported here.
 from app.models.organization import Organization  # noqa: F401
+from app.models.user import User  # noqa: F401
