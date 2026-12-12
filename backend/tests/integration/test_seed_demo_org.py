@@ -12,7 +12,9 @@ async def test_seed_all_creates_demo_org_user_and_membership():
     async with AsyncSessionLocal() as session:
         await seed_all(session)
         await session.commit()
-        org = (await session.execute(select(Organization))).scalars().first()
+        org = (await session.execute(
+            select(Organization).where(Organization.name == "VoltAI Demo Org")
+        )).scalar_one()
         user = (await session.execute(select(User).where(User.email == DEMO_USER_EMAIL))).scalar_one()
         membership = (await session.execute(
             select(Membership).where(Membership.organization_id == org.id, Membership.user_id == user.id)
