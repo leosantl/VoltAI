@@ -57,5 +57,23 @@ services:
       redis:
         condition: service_healthy
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:25.0
+    command: start-dev --import-realm
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: voltai
+      KC_DB_PASSWORD: voltai
+    volumes:
+      - ./infra/keycloak/realm-voltai-dev.json:/opt/keycloak/data/import/realm-voltai-dev.json
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
