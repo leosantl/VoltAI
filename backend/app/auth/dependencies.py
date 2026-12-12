@@ -1,7 +1,11 @@
-from fastapi import Cookie, HTTPException, status
+import uuid
+from fastapi import Cookie, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.cookies import COOKIE_NAME, unsign_session_id
+from app.auth.permissions import load_permission_codes
 from app.auth.session import SessionStore
 from app.core.redis import get_redis
+from app.db import get_db
 
 
 async def get_current_session(
@@ -17,3 +21,20 @@ async def get_current_session(
     if data is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="session expired")
     return data
+
+
+def require_permission(code: str):
+    async def _dependency(
+        session: dict = Depends(get_current_session),
+        db: AsyncSession = Depends(get_db),
+    ) -> dict:
+        try:
+            user_id = uuid.UUID(session["user_id"])
+            organization_id = uuid.UUID(session["organization_id"])
+        except (KeyError, ValueError):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="no organization context")
+        codes = await load_permission_codes(db, user_id, organization_id)
+        if code not in codes:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"missing permission: {code}")
+        return session
+    return _dependency
