@@ -1,12 +1,14 @@
 from fastapi import FastAPI
 from app.api.routes_health import router as health_router
 from app.api.routes_auth import router as auth_router
+from app.api.routes_memberships import router as memberships_router
 
 
 def create_app() -> FastAPI:
     application = FastAPI(title="VoltAI Enterprise API")
     application.include_router(health_router)
     application.include_router(auth_router)
+    application.include_router(memberships_router)
     return application
 
 
