@@ -5,7 +5,11 @@ from app.auth.cookies import COOKIE_NAME, unsign_session_id
 from app.auth.permissions import load_permission_codes
 from app.auth.session import SessionStore
 from app.core.redis import get_redis
-from app.db import get_db
+
+# NOTE: `get_db` is imported lazily inside `require_permission` (not at module
+# level) to avoid a circular import: app.db imports `get_current_session` from
+# this module for `get_db_for_session`, so this module cannot import app.db
+# at module load time.
 
 
 async def get_current_session(
@@ -24,6 +28,8 @@ async def get_current_session(
 
 
 def require_permission(code: str):
+    from app.db import get_db
+
     async def _dependency(
         session: dict = Depends(get_current_session),
         db: AsyncSession = Depends(get_db),

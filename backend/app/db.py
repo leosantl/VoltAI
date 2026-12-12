@@ -26,3 +26,12 @@ async def tenant_scoped_session(organization_id: str | None) -> AsyncGenerator[A
                 text("SELECT set_config('app.current_org', :org, true)"), {"org": org_value}
             )
             yield session
+
+
+from fastapi import Depends
+from app.auth.dependencies import get_current_session
+
+
+async def get_db_for_session(session: dict = Depends(get_current_session)) -> AsyncGenerator[AsyncSession, None]:
+    async for db in tenant_scoped_session(session.get("organization_id")):
+        yield db
