@@ -3,6 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.permission import Permission
 from app.models.role import Role
 from app.models.role_permission import RolePermission
+from app.models.organization import Organization
+from app.models.user import User
+from app.models.membership import Membership
+
+DEMO_USER_EMAIL = "admin@demo.voltai.local"
 
 PERMISSION_CATALOG = [
     ("users.manage", "Create/update/remove users and memberships"),
@@ -57,3 +62,35 @@ async def seed_permissions_and_system_roles(session: AsyncSession) -> None:
             if existing_link is None:
                 session.add(RolePermission(role_id=role.id, permission_id=permissions_by_code[code].id))
     await session.flush()
+
+
+async def seed_demo_org(session: AsyncSession) -> None:
+    org = (await session.execute(select(Organization).where(Organization.name == "VoltAI Demo Org"))
+           ).scalar_one_or_none()
+    if org is None:
+        org = Organization(name="VoltAI Demo Org", status="active")
+        session.add(org)
+        await session.flush()
+
+    user = (await session.execute(select(User).where(User.email == DEMO_USER_EMAIL))).scalar_one_or_none()
+    if user is None:
+        user = User(email=DEMO_USER_EMAIL, full_name="Demo Org Admin", status="active")
+        session.add(user)
+        await session.flush()
+
+    org_admin_role = (await session.execute(
+        select(Role).where(Role.name == "org_admin", Role.organization_id.is_(None))
+    )).scalar_one()
+
+    membership = (await session.execute(
+        select(Membership).where(Membership.organization_id == org.id, Membership.user_id == user.id)
+    )).scalar_one_or_none()
+    if membership is None:
+        session.add(Membership(organization_id=org.id, user_id=user.id, role_id=org_admin_role.id,
+                                status="active"))
+    await session.flush()
+
+
+async def seed_all(session: AsyncSession) -> None:
+    await seed_permissions_and_system_roles(session)
+    await seed_demo_org(session)
