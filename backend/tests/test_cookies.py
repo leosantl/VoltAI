@@ -8,7 +8,13 @@ def test_sign_then_unsign_roundtrip():
 
 def test_tampered_cookie_is_rejected():
     signed = sign_session_id("abc123")
-    tampered = signed[:-1] + ("a" if signed[-1] != "a" else "b")
+    # Flip the first payload character rather than the last signature character:
+    # the last base64 char of the signature can have unused padding bits, so
+    # some replacements there decode to the same signature bytes by chance
+    # (~6% flake rate). Tampering the payload's leading character always
+    # changes the signed bytes meaningfully, so the signature check reliably
+    # fails.
+    tampered = ("a" if signed[0] != "a" else "b") + signed[1:]
     assert unsign_session_id(tampered) is None
 
 
