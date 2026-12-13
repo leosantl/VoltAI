@@ -3,13 +3,27 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getSite, Site } from "../lib/sites";
+import { createUtilityAccount, listUtilityAccounts, UtilityAccount } from "../lib/meters";
 
 export function SiteDetail({ siteId }: { siteId: string }) {
   const [site, setSite] = useState<Site | null>(null);
+  const [utilityAccounts, setUtilityAccounts] = useState<UtilityAccount[]>([]);
+  const [providerName, setProviderName] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
 
   useEffect(() => {
     getSite(siteId).then(setSite);
+    listUtilityAccounts(siteId).then(setUtilityAccounts);
   }, [siteId]);
+
+  async function handleCreateUtilityAccount() {
+    const ua = await createUtilityAccount({
+      site_id: siteId, utility_provider_name: providerName, account_number: accountNumber,
+    });
+    setUtilityAccounts((prev) => [...prev, ua]);
+    setProviderName("");
+    setAccountNumber("");
+  }
 
   if (!site) return <p>Carregando...</p>;
 
@@ -21,6 +35,25 @@ export function SiteDetail({ siteId }: { siteId: string }) {
         <dt>Área (m²)</dt><dd>{site.area_m2}</dd>
         <dt>Status</dt><dd>{site.status}</dd>
       </dl>
+
+      <h3>Contas de concessionária</h3>
+      <ul>
+        {utilityAccounts.map((ua) => (
+          <li key={ua.id}>{ua.utility_provider_name} — {ua.account_number}</li>
+        ))}
+      </ul>
+      <div>
+        <label htmlFor="ua-provider">Concessionária</label>
+        <input id="ua-provider" aria-label="Concessionária" value={providerName}
+               onChange={(e) => setProviderName(e.target.value)} />
+        <label htmlFor="ua-account-number">Número da conta</label>
+        <input id="ua-account-number" aria-label="Número da conta" value={accountNumber}
+               onChange={(e) => setAccountNumber(e.target.value)} />
+        <button type="button" onClick={handleCreateUtilityAccount}>
+          Nova conta de concessionária
+        </button>
+      </div>
+
       <Link href={`/meters/new?site_id=${site.id}`}>Novo medidor</Link>
     </div>
   );
