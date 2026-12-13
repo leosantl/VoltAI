@@ -1,4 +1,5 @@
 import datetime
+import decimal
 import uuid
 from sqlalchemy import event, inspect
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -52,9 +53,11 @@ def _jsonable(value):
     `before`/`after` are stored as JSONB, and column values routinely
     include types (UUID, datetime) the JSON encoder can't handle on its
     own, for every audited model (every model here has `created_at`/
-    `updated_at` timestamp columns).
+    `updated_at` timestamp columns). `Numeric` columns (e.g. `Site.area_m2`)
+    are loaded back from Postgres as `decimal.Decimal`, which the JSON
+    encoder also rejects, so it is coerced the same way.
     """
-    if isinstance(value, (uuid.UUID, datetime.date, datetime.time)):
+    if isinstance(value, (uuid.UUID, datetime.date, datetime.time, decimal.Decimal)):
         return str(value)
     return value
 
