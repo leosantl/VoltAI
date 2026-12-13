@@ -18,3 +18,31 @@ class MeterWriteRequest(BaseModel):
     unit: str = "kWh"
     status: str = "active"
     organization_id: uuid.UUID | None = None  # accepted but always ignored server-side
+
+
+def _meter_to_dict(meter: Meter) -> dict:
+    return {
+        "id": str(meter.id), "organization_id": str(meter.organization_id),
+        "site_id": str(meter.site_id),
+        "utility_account_id": str(meter.utility_account_id) if meter.utility_account_id else None,
+        "integration_id": str(meter.integration_id) if meter.integration_id else None,
+        "serial_number": meter.serial_number, "meter_type": meter.meter_type,
+        "unit": meter.unit, "status": meter.status,
+    }
+
+
+@router.post("/meters", status_code=status.HTTP_201_CREATED)
+async def create_meter(
+    payload: MeterWriteRequest,
+    session: dict = Depends(require_permission("meters.write")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    meter = Meter(
+        organization_id=organization_id, site_id=payload.site_id,
+        utility_account_id=payload.utility_account_id, serial_number=payload.serial_number,
+        meter_type=payload.meter_type, unit=payload.unit, status=payload.status,
+    )
+    db.add(meter)
+    await db.commit()
+    return _meter_to_dict(meter)
