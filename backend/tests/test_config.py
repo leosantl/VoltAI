@@ -12,3 +12,10 @@ def test_settings_have_safe_defaults():
     s = Settings()
     assert s.session_ttl_seconds == 8 * 60 * 60
     assert s.keycloak_issuer.endswith("/realms/voltai")
+
+
+def test_settings_have_a_file_storage_dir_default_and_override(monkeypatch):
+    from app.config import Settings
+    assert Settings().file_storage_dir == "./var/storage"
+    monkeypatch.setenv("VOLTAI_FILE_STORAGE_DIR", "/tmp/voltai-storage-test")
+    assert Settings().file_storage_dir == "/tmp/voltai-storage-test"

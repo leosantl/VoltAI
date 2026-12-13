@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     keycloak_client_id: str = "voltai-api"
     keycloak_client_secret: str = "dev-only-not-a-real-secret"
     environment: str = "development"
+    file_storage_dir: str = "./var/storage"
 
     model_config = SettingsConfigDict(env_prefix="VOLTAI_", env_file=".env", extra="ignore")
 
