@@ -14,3 +14,4 @@ from app.models.meter import Meter  # noqa: F401
 from app.models.file import File  # noqa: F401
 from app.models.data_source import DataSource  # noqa: F401
 from app.models.ingestion_batch import IngestionBatch  # noqa: F401
+from app.models.meter_reading import MeterReading  # noqa: F401
