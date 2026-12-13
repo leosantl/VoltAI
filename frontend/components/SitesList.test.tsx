@@ -18,4 +18,19 @@ describe("SitesList", () => {
     expect(screen.getByRole("link", { name: "Nova unidade" })).toHaveAttribute("href", "/sites/new");
     expect(screen.getByRole("link", { name: "Loja Centro" })).toHaveAttribute("href", "/sites/s1");
   });
+
+  it("creates a region inline via the quick-create widget", async () => {
+    vi.spyOn(sitesApi, "listSites").mockResolvedValue([]);
+    vi.spyOn(sitesApi, "listRegions").mockResolvedValue([]);
+    const createRegionSpy = vi.spyOn(sitesApi, "createRegion").mockResolvedValue(
+      { id: "r1", organization_id: "o1", name: "Norte", parent_region_id: null }
+    );
+
+    const { fireEvent, waitFor } = await import("@testing-library/react");
+    render(<SitesList />);
+    fireEvent.change(screen.getByLabelText("Nova região"), { target: { value: "Norte" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar região" }));
+
+    await waitFor(() => expect(createRegionSpy).toHaveBeenCalledWith({ name: "Norte" }));
+  });
 });
