@@ -52,3 +52,20 @@ async def create_meter(
     db.add(meter)
     await db.commit()
     return _meter_to_dict(meter)
+
+
+@router.get("/meters")
+async def list_meters(
+    site_id: uuid.UUID | None = None,
+    status_filter: str | None = None,
+    session: dict = Depends(require_permission("meters.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    query = select(Meter).where(Meter.organization_id == organization_id)
+    if site_id is not None:
+        query = query.where(Meter.site_id == site_id)
+    if status_filter is not None:
+        query = query.where(Meter.status == status_filter)
+    rows = (await db.execute(query)).scalars().all()
+    return [_meter_to_dict(m) for m in rows]
