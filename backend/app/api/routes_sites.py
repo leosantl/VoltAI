@@ -78,3 +78,18 @@ async def list_sites(
         query = query.where(Site.region_id == region_id)
     rows = (await db.execute(query)).scalars().all()
     return [_site_to_dict(s) for s in rows]
+
+
+@router.get("/sites/{site_id}")
+async def get_site(
+    site_id: uuid.UUID,
+    session: dict = Depends(require_permission("sites.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    site = (await db.execute(
+        select(Site).where(Site.id == site_id, Site.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if site is None:
+        raise HTTPException(status_code=404, detail="site not found")
+    return _site_to_dict(site)
