@@ -13,13 +13,23 @@ PERMISSION_CATALOG = [
     ("users.manage", "Create/update/remove users and memberships"),
     ("users.view", "View users and memberships"),
     ("memberships.manage", "Invite/change roles of memberships"),
+    ("sites.write", "Create/update regions, sites and utility accounts"),
+    ("sites.read", "View regions, sites and utility accounts"),
+    ("meters.write", "Create/update meters"),
+    ("meters.read", "View meters"),
+    ("readings.write", "Import meter readings and manage ingestion batches"),
+    ("readings.read", "View meter readings and ingestion batch status"),
 ]
 
 SYSTEM_ROLES = {
-    "org_admin": ["users.manage", "users.view", "memberships.manage"],
-    "facility_manager": ["users.view"],
-    "auditor": ["users.view"],
-    "executive_viewer": [],
+    "org_admin": ["users.manage", "users.view", "memberships.manage",
+                  "sites.write", "sites.read", "meters.write", "meters.read",
+                  "readings.write", "readings.read"],
+    "facility_manager": ["users.view", "sites.write", "sites.read",
+                          "meters.write", "meters.read",
+                          "readings.write", "readings.read"],
+    "auditor": ["users.view", "sites.read", "meters.read", "readings.read"],
+    "executive_viewer": ["sites.read", "meters.read", "readings.read"],
 }
 
 
