@@ -47,3 +47,17 @@ def test_non_numeric_value_is_a_row_error():
     assert result.readings == []
     assert len(result.errors) == 1
     assert "invalid value" in result.errors[0].reason
+
+
+def test_unparsable_timestamp_is_a_row_error():
+    from app.ingestion.csv_parser import parse_meter_readings_csv
+    import uuid
+    meter_id = uuid.uuid4()
+    csv_bytes = (
+        "meter_serial_number,ts,value,unit,reading_type\n"
+        "SN-1,not-a-date,10,kWh,interval\n"
+    ).encode("utf-8")
+    result = parse_meter_readings_csv(csv_bytes, {"SN-1": meter_id})
+    assert result.readings == []
+    assert len(result.errors) == 1
+    assert "invalid ts" in result.errors[0].reason
