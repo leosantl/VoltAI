@@ -33,3 +33,17 @@ def test_unknown_meter_serial_is_a_row_error_not_a_crash():
     assert len(result.errors) == 1
     assert result.errors[0].row_number == 2
     assert "SN-UNKNOWN" in result.errors[0].reason
+
+
+def test_non_numeric_value_is_a_row_error():
+    from app.ingestion.csv_parser import parse_meter_readings_csv
+    import uuid
+    meter_id = uuid.uuid4()
+    csv_bytes = (
+        "meter_serial_number,ts,value,unit,reading_type\n"
+        "SN-1,2026-01-01T00:00:00,not-a-number,kWh,interval\n"
+    ).encode("utf-8")
+    result = parse_meter_readings_csv(csv_bytes, {"SN-1": meter_id})
+    assert result.readings == []
+    assert len(result.errors) == 1
+    assert "invalid value" in result.errors[0].reason
