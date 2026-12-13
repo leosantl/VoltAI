@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
-from app.db import get_db
+from app.db import get_db_for_session
 from app.models.membership import Membership
 
 router = APIRouter(tags=["memberships"])
@@ -13,8 +13,12 @@ router = APIRouter(tags=["memberships"])
 @router.get("/memberships")
 async def list_memberships(
     session: dict = Depends(require_permission("users.manage")),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db_for_session),
 ):
+    # The explicit organization_id filter below is kept as defense-in-depth
+    # even though `get_db_for_session` already connects as the RLS-enforced
+    # `voltai_app` role with `app.current_org` set for this session's org —
+    # belt-and-suspenders, not the only protection.
     organization_id = uuid.UUID(session["organization_id"])
     rows = (await db.execute(
         select(Membership).where(Membership.organization_id == organization_id)
@@ -32,9 +36,10 @@ class CreateMembershipRequest(BaseModel):
 async def create_membership(
     payload: CreateMembershipRequest,
     session: dict = Depends(require_permission("users.manage")),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db_for_session),
 ):
-    organization_id = uuid.UUID(session["organization_id"])  # never trust payload.organization_id
+    organization_id = uuid.UUID(session["organization_id"])  # never trust payload.organization_id; also redundant
+    # with the RLS policy `voltai_app` is enforced under via get_db_for_session — defense-in-depth.
     membership = Membership(
         organization_id=organization_id,
         user_id=payload.user_id,

@@ -6,10 +6,20 @@ from app.auth.permissions import load_permission_codes
 from app.auth.session import SessionStore
 from app.core.redis import get_redis
 
-# NOTE: `get_db` is imported lazily inside `require_permission` (not at module
-# level) to avoid a circular import: app.db imports `get_current_session` from
-# this module for `get_db_for_session`, so this module cannot import app.db
-# at module load time.
+# NOTE: `get_db_for_session` is imported lazily inside `require_permission`
+# (not at module level) to avoid a circular import: app.db imports
+# `get_current_session` from this module for its own `get_db_for_session`, so
+# this module cannot import app.db at module load time.
+#
+# `require_permission`'s `_dependency` also takes `session` via
+# `Depends(get_current_session)` directly, while `get_db_for_session` itself
+# re-depends on `get_current_session` internally. FastAPI caches dependency
+# results per-request (`use_cache=True` is the default for `Depends`), keyed
+# by the dependency callable, so both resolve to the exact same
+# `get_current_session()` call within one request — not a double read from
+# Redis. Verified empirically (not just reasoned about) in
+# tests/integration/test_require_permission.py::
+# test_require_permission_reads_session_from_redis_only_once_per_request.
 
 
 async def get_current_session(
@@ -28,11 +38,11 @@ async def get_current_session(
 
 
 def require_permission(code: str):
-    from app.db import get_db
+    from app.db import get_db_for_session
 
     async def _dependency(
         session: dict = Depends(get_current_session),
-        db: AsyncSession = Depends(get_db),
+        db: AsyncSession = Depends(get_db_for_session),
     ) -> dict:
         try:
             user_id = uuid.UUID(session["user_id"])
