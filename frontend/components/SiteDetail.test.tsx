@@ -12,6 +12,7 @@ describe("SiteDetail", () => {
       address: null, area_m2: "100", authorized_demand_kw: null, status: "active",
     });
     vi.spyOn(metersApiModule, "listUtilityAccounts").mockResolvedValue([]);
+    vi.spyOn(metersApiModule, "listMeters").mockResolvedValue([]);
 
     render(<SiteDetail siteId="s1" />);
 
@@ -29,6 +30,7 @@ describe("SiteDetail", () => {
       address: null, area_m2: "100", authorized_demand_kw: null, status: "active",
     });
     vi.spyOn(metersApi, "listUtilityAccounts").mockResolvedValue([]);
+    vi.spyOn(metersApi, "listMeters").mockResolvedValue([]);
     const createSpy = vi.spyOn(metersApi, "createUtilityAccount").mockResolvedValue({
       id: "ua1", organization_id: "o1", site_id: "s1", utility_provider_name: "Light",
       account_number: "1", commodity: "electricity", status: "active",
@@ -44,5 +46,23 @@ describe("SiteDetail", () => {
     await waitFor(() => expect(createSpy).toHaveBeenCalledWith(
       expect.objectContaining({ site_id: "s1", utility_provider_name: "Light", account_number: "1" })
     ));
+  });
+
+  it("lists the site's meters", async () => {
+    const { waitFor } = await import("@testing-library/react");
+    const metersApi = await import("../lib/meters");
+    vi.spyOn(sitesApi, "getSite").mockResolvedValue({
+      id: "s1", organization_id: "o1", region_id: null, name: "Loja Centro", type: "retail",
+      address: null, area_m2: "100", authorized_demand_kw: null, status: "active",
+    });
+    vi.spyOn(metersApi, "listUtilityAccounts").mockResolvedValue([]);
+    vi.spyOn(metersApi, "listMeters").mockResolvedValue([
+      { id: "m1", organization_id: "o1", site_id: "s1", utility_account_id: null,
+        integration_id: null, serial_number: "SN-42", meter_type: "submeter", unit: "kWh",
+        status: "active" },
+    ]);
+
+    render(<SiteDetail siteId="s1" />);
+    await waitFor(() => expect(screen.getByText("SN-42")).toBeInTheDocument());
   });
 });

@@ -3,17 +3,19 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getSite, Site } from "../lib/sites";
-import { createUtilityAccount, listUtilityAccounts, UtilityAccount } from "../lib/meters";
+import { createUtilityAccount, listUtilityAccounts, listMeters, Meter, UtilityAccount } from "../lib/meters";
 
 export function SiteDetail({ siteId }: { siteId: string }) {
   const [site, setSite] = useState<Site | null>(null);
   const [utilityAccounts, setUtilityAccounts] = useState<UtilityAccount[]>([]);
+  const [meters, setMeters] = useState<Meter[]>([]);
   const [providerName, setProviderName] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
 
   useEffect(() => {
     getSite(siteId).then(setSite);
     listUtilityAccounts(siteId).then(setUtilityAccounts);
+    listMeters(siteId).then(setMeters);
   }, [siteId]);
 
   async function handleCreateUtilityAccount() {
@@ -53,6 +55,13 @@ export function SiteDetail({ siteId }: { siteId: string }) {
           Nova conta de concessionária
         </button>
       </div>
+
+      <h3>Medidores</h3>
+      <ul>
+        {meters.map((m) => (
+          <li key={m.id}><span>{m.serial_number}</span> ({m.unit}) — {m.status}</li>
+        ))}
+      </ul>
 
       <Link href={`/meters/new?site_id=${site.id}`}>Novo medidor</Link>
     </div>
