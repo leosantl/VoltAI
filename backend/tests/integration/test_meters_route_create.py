@@ -71,3 +71,12 @@ async def test_post_meters_with_site_from_another_org_is_rejected_with_404(monke
             cookies={COOKIE_NAME: cookie},
         )
     assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_post_meters_without_site_id_is_rejected_with_422(monkeypatch):
+    cookie, _ = await _admin_cookie(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(
+            "/meters", json={"serial_number": "SN-NO-SITE"}, cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 422
