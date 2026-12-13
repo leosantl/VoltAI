@@ -80,3 +80,23 @@ async def test_post_meters_without_site_id_is_rejected_with_422(monkeypatch):
         resp = await client.post(
             "/meters", json={"serial_number": "SN-NO-SITE"}, cookies={COOKIE_NAME: cookie})
     assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_post_meters_ignores_client_supplied_organization_id(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    suffix = uuid.uuid4()
+    spoofed = "99999999-9999-9999-9999-999999999999"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        site_resp = await client.post(
+            "/sites", json={"name": f"Spoof Meter Site {suffix}", "area_m2": 10},
+            cookies={COOKIE_NAME: cookie})
+        site_id = site_resp.json()["id"]
+        resp = await client.post(
+            "/meters",
+            json={"site_id": site_id, "serial_number": f"SN-{suffix}", "organization_id": spoofed},
+            cookies={COOKIE_NAME: cookie},
+        )
+    assert resp.status_code == 201
+    assert resp.json()["organization_id"] == org_id
+    assert resp.json()["organization_id"] != spoofed
