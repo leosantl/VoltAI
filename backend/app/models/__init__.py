@@ -9,3 +9,5 @@ from app.models.membership import Membership  # noqa: F401
 from app.models.audit_log import AuditLog  # noqa: F401
 from app.models.region import Region  # noqa: F401
 from app.models.utility_account import UtilityAccount  # noqa: F401
+from app.models.site import Site  # noqa: F401
+from app.models.meter import Meter  # noqa: F401
