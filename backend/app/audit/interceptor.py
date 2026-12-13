@@ -4,8 +4,25 @@ from sqlalchemy import event, inspect
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.orm import Session
 from app.models.audit_log import AuditLog
+from app.models.role_permission import RolePermission
 
-AUDITED_EXCLUDE = {AuditLog}
+# AuditLog itself is excluded to avoid auditing the audit trail.
+#
+# RolePermission is excluded for a different reason: it has a composite
+# `(role_id, permission_id)` primary key and no single `id` column at all,
+# so `entity_id = getattr(obj, "id", None)` below silently resolves to
+# None for it. `audit_logs.entity_id` is NOT NULL, so auditing it via the
+# ORM crashes with a NotNullViolationError on insert (confirmed on a fresh
+# database: the very first RolePermission row inserted during
+# `scripts/seed.py` crashed this way). A synthetic entity_id derived from
+# the composite key (e.g. f"{obj.role_id}:{obj.permission_id}") was
+# considered, but entity_id is a UUID column, so that would require either
+# a new migration to widen the column (out of scope for this fix) or
+# writing a non-UUID string into a UUID column (rejected by Postgres the
+# same way). Plain exclusion keeps this consistent with AuditLog's
+# precedent and reflects that role_permissions is a pure link/join table
+# with no independently meaningful "entity" to audit.
+AUDITED_EXCLUDE = {AuditLog, RolePermission}
 
 # Tracks which (resolved) session classes already have the interceptor's
 # listeners attached, so `register_audit_interceptor` is safe to call more
