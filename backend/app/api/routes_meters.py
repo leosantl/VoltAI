@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
 from app.models.meter import Meter
+from app.models.site import Site
 
 router = APIRouter(tags=["meters"])
 
@@ -38,6 +39,11 @@ async def create_meter(
     db: AsyncSession = Depends(get_db_for_session),
 ):
     organization_id = uuid.UUID(session["organization_id"])
+    site = (await db.execute(
+        select(Site).where(Site.id == payload.site_id, Site.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if site is None:
+        raise HTTPException(status_code=404, detail="site not found")
     meter = Meter(
         organization_id=organization_id, site_id=payload.site_id,
         utility_account_id=payload.utility_account_id, serial_number=payload.serial_number,

@@ -45,3 +45,29 @@ async def test_post_meters_creates_meter_for_an_existing_site(monkeypatch):
     assert resp.status_code == 201
     assert resp.json()["organization_id"] == org_id
     assert resp.json()["site_id"] == site_id
+
+
+from app.models.organization import Organization
+from app.models.role import Role
+from app.models.site import Site as SiteModel
+
+
+@pytest.mark.asyncio
+async def test_post_meters_with_site_from_another_org_is_rejected_with_404(monkeypatch):
+    cookie, _ = await _admin_cookie(monkeypatch)
+    suffix = uuid.uuid4()
+
+    async with AsyncSessionLocal() as session:
+        org_b = Organization(name=f"Meter Create Iso B {suffix}")
+        session.add(org_b)
+        await session.flush()
+        site_b = SiteModel(organization_id=org_b.id, name=f"Org B Site {suffix}", area_m2=10)
+        session.add(site_b)
+        await session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(
+            "/meters", json={"site_id": str(site_b.id), "serial_number": f"SN-{suffix}"},
+            cookies={COOKIE_NAME: cookie},
+        )
+    assert resp.status_code == 404
