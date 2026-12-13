@@ -93,3 +93,46 @@ async def get_site(
     if site is None:
         raise HTTPException(status_code=404, detail="site not found")
     return _site_to_dict(site)
+
+
+class SiteUpdateRequest(BaseModel):
+    name: str | None = None
+    region_id: uuid.UUID | None = None
+    type: str | None = None
+    address: str | None = None
+    area_m2: float | None = None
+    authorized_demand_kw: float | None = None
+    status: str | None = None
+
+    @field_validator("area_m2")
+    @classmethod
+    def area_must_be_positive(cls, v: float | None) -> float | None:
+        if v is not None and v <= 0:
+            raise ValueError("area_m2 must be > 0")
+        return v
+
+    @field_validator("authorized_demand_kw")
+    @classmethod
+    def demand_must_be_positive_when_present(cls, v: float | None) -> float | None:
+        if v is not None and v <= 0:
+            raise ValueError("authorized_demand_kw must be > 0 when informed")
+        return v
+
+
+@router.patch("/sites/{site_id}")
+async def update_site(
+    site_id: uuid.UUID,
+    payload: SiteUpdateRequest,
+    session: dict = Depends(require_permission("sites.write")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    site = (await db.execute(
+        select(Site).where(Site.id == site_id, Site.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if site is None:
+        raise HTTPException(status_code=404, detail="site not found")
+    for field_name, value in payload.model_dump(exclude_unset=True).items():
+        setattr(site, field_name, value)
+    await db.commit()
+    return _site_to_dict(site)
