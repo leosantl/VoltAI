@@ -64,3 +64,17 @@ async def create_site(
     db.add(site)
     await db.commit()
     return _site_to_dict(site)
+
+
+@router.get("/sites")
+async def list_sites(
+    region_id: uuid.UUID | None = None,
+    session: dict = Depends(require_permission("sites.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    query = select(Site).where(Site.organization_id == organization_id)
+    if region_id is not None:
+        query = query.where(Site.region_id == region_id)
+    rows = (await db.execute(query)).scalars().all()
+    return [_site_to_dict(s) for s in rows]
