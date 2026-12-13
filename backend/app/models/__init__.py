@@ -7,3 +7,5 @@ from app.models.permission import Permission  # noqa: F401
 from app.models.role_permission import RolePermission  # noqa: F401
 from app.models.membership import Membership  # noqa: F401
 from app.models.audit_log import AuditLog  # noqa: F401
+from app.models.region import Region  # noqa: F401
+from app.models.utility_account import UtilityAccount  # noqa: F401
