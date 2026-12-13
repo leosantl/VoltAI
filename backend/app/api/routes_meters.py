@@ -69,3 +69,18 @@ async def list_meters(
         query = query.where(Meter.status == status_filter)
     rows = (await db.execute(query)).scalars().all()
     return [_meter_to_dict(m) for m in rows]
+
+
+@router.get("/meters/{meter_id}")
+async def get_meter(
+    meter_id: uuid.UUID,
+    session: dict = Depends(require_permission("meters.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    meter = (await db.execute(
+        select(Meter).where(Meter.id == meter_id, Meter.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if meter is None:
+        raise HTTPException(status_code=404, detail="meter not found")
+    return _meter_to_dict(meter)
