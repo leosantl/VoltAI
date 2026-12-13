@@ -3,6 +3,7 @@ from app.api.routes_health import router as health_router
 from app.api.routes_auth import router as auth_router
 from app.api.routes_memberships import router as memberships_router
 from app.api.routes_regions import router as regions_router
+from app.api.routes_sites import router as sites_router
 
 
 def create_app() -> FastAPI:
@@ -11,6 +12,7 @@ def create_app() -> FastAPI:
     application.include_router(auth_router)
     application.include_router(memberships_router)
     application.include_router(regions_router)
+    application.include_router(sites_router)
     return application
 
 

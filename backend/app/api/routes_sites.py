@@ -33,3 +33,34 @@ class SiteWriteRequest(BaseModel):
         if v is not None and v <= 0:
             raise ValueError("authorized_demand_kw must be > 0 when informed")
         return v
+
+
+def _site_to_dict(site: Site) -> dict:
+    return {
+        "id": str(site.id),
+        "organization_id": str(site.organization_id),
+        "region_id": str(site.region_id) if site.region_id else None,
+        "name": site.name,
+        "type": site.type,
+        "address": site.address,
+        "area_m2": str(site.area_m2),
+        "authorized_demand_kw": str(site.authorized_demand_kw) if site.authorized_demand_kw is not None else None,
+        "status": site.status,
+    }
+
+
+@router.post("/sites", status_code=status.HTTP_201_CREATED)
+async def create_site(
+    payload: SiteWriteRequest,
+    session: dict = Depends(require_permission("sites.write")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    site = Site(
+        organization_id=organization_id, name=payload.name, region_id=payload.region_id,
+        type=payload.type, address=payload.address, area_m2=payload.area_m2,
+        authorized_demand_kw=payload.authorized_demand_kw, status=payload.status,
+    )
+    db.add(site)
+    await db.commit()
+    return _site_to_dict(site)
