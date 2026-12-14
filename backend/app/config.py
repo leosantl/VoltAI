@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     keycloak_client_secret: str = "dev-only-not-a-real-secret"
     environment: str = "development"
     file_storage_dir: str = "./var/storage"
+    bill_review_confidence_threshold: float = 0.8
 
     model_config = SettingsConfigDict(env_prefix="VOLTAI_", env_file=".env", extra="ignore")
 

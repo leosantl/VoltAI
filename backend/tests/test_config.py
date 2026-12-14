@@ -19,3 +19,10 @@ def test_settings_have_a_file_storage_dir_default_and_override(monkeypatch):
     assert Settings().file_storage_dir == "./var/storage"
     monkeypatch.setenv("VOLTAI_FILE_STORAGE_DIR", "/tmp/voltai-storage-test")
     assert Settings().file_storage_dir == "/tmp/voltai-storage-test"
+
+
+def test_settings_have_a_bill_review_confidence_threshold_default_and_override(monkeypatch):
+    from app.config import Settings
+    assert Settings().bill_review_confidence_threshold == 0.8
+    monkeypatch.setenv("VOLTAI_BILL_REVIEW_CONFIDENCE_THRESHOLD", "0.9")
+    assert Settings().bill_review_confidence_threshold == 0.9
