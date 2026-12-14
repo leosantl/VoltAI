@@ -17,6 +17,9 @@ from app.models.ingestion_batch import IngestionBatch
 from app.models.tariff import Tariff
 from app.models.utility_account import UtilityAccount
 from app.storage import get_file_storage
+from app.billing.comparison import compare_bill
+from app.models.site import Site
+from app.models.utility_account import UtilityAccount as UtilityAccountForComparison
 
 router = APIRouter(tags=["bills"])
 
@@ -256,3 +259,55 @@ async def confirm_energy_bill(
     line_items = await _load_line_items(db, bill.id)
     await db.commit()
     return _bill_to_dict(bill, line_items)
+
+
+@router.get("/energy-bills/{bill_id}/comparison")
+async def get_energy_bill_comparison(
+    bill_id: uuid.UUID,
+    session: dict = Depends(require_permission("bills.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    bill = (await db.execute(
+        select(EnergyBill).where(EnergyBill.id == bill_id, EnergyBill.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if bill is None:
+        raise HTTPException(status_code=404, detail="energy bill not found")
+
+    line_items = await _load_line_items(db, bill.id)
+
+    effective_tariff = None
+    if bill.tariff_id is not None:
+        effective_tariff = (await db.execute(
+            select(Tariff).where(Tariff.id == bill.tariff_id)
+        )).scalar_one_or_none()
+
+    utility_account = (await db.execute(
+        select(UtilityAccountForComparison).where(UtilityAccountForComparison.id == bill.utility_account_id)
+    )).scalar_one_or_none()
+    authorized_demand_kw = None
+    if utility_account is not None:
+        site = (await db.execute(
+            select(Site).where(Site.id == utility_account.site_id)
+        )).scalar_one_or_none()
+        if site is not None:
+            authorized_demand_kw = site.authorized_demand_kw
+
+    previous_bills = (await db.execute(
+        select(EnergyBill).where(
+            EnergyBill.utility_account_id == bill.utility_account_id,
+            EnergyBill.id != bill.id,
+            EnergyBill.reference_month < bill.reference_month,
+        ).order_by(EnergyBill.reference_month.desc()).limit(12)
+    )).scalars().all()
+
+    result = compare_bill(bill, line_items, effective_tariff, authorized_demand_kw, previous_bills)
+    return {
+        "bill_id": str(bill.id),
+        "inconsistencies": [{"rule": i.rule, "message": i.message} for i in result.inconsistencies],
+        "previous_bills": [
+            {"id": p.id, "reference_month": p.reference_month, "total_amount": p.total_amount,
+             "total_consumption": p.total_consumption}
+            for p in result.previous_bills
+        ],
+    }
