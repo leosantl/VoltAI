@@ -94,3 +94,43 @@ async def test_confirm_energy_bill_rejects_low_confidence_fields(monkeypatch):
         resp = await client.post(f"/energy-bills/{bill_id}/confirm", cookies={COOKIE_NAME: cookie})
     assert resp.status_code == 409
     assert "tariff_id" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_confirm_energy_bill_succeeds_after_manual_tariff_correction(monkeypatch):
+    from app import storage as storage_module
+    storage_module._reset_file_storage_for_tests()
+    cookie, _ = await _admin_cookie(monkeypatch)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        site = (await client.post("/sites", json={"name": f"Confirm Site 3 {uuid.uuid4()}",
+                                                    "area_m2": 1}, cookies={COOKIE_NAME: cookie})).json()
+        ua = (await client.post("/utility-accounts", json={
+            "site_id": site["id"], "utility_provider_name": "P", "account_number": str(uuid.uuid4())},
+            cookies={COOKIE_NAME: cookie})).json()
+        # No tariff registered yet at import time -> zero effective tariffs match -> tariff_id
+        # confidence 0.0 (same starting state as Task 33's test).
+        csv_content = (
+            b"reference_month,issue_date,due_date,total_amount,total_consumption,unit,"
+            b"declared_tariff_modality,line_description,line_category,line_quantity,line_unit,"
+            b"line_unit_price,line_amount\n"
+            b"2026-01-01,2026-01-10,,100,10,kWh,convencional,Consumo,energy,10,kWh,10,100\n"
+        )
+        imported = (await client.post(
+            "/energy-bills/import", data={"utility_account_id": ua["id"]},
+            files={"file": ("bill.csv", csv_content, "text/csv")}, cookies={COOKIE_NAME: cookie},
+        )).json()
+        assert imported["status"] == "under_review"
+        bill_id = imported["energy_bill_id"]
+
+        # Auditor registers the missing tariff after the fact, then manually attaches it to the
+        # bill via PATCH -- a human-provided value is fully trusted (Task 31), raising
+        # tariff_id's confidence to 1.0 regardless of what auto-resolution found at import time.
+        tariff = (await client.post("/tariffs", json={
+            "utility_account_id": ua["id"], "modality": "convencional",
+            "effective_from": "2025-01-01"}, cookies={COOKIE_NAME: cookie})).json()
+        await client.patch(f"/energy-bills/{bill_id}", json={"tariff_id": tariff["id"]},
+                            cookies={COOKIE_NAME: cookie})
+        resp = await client.post(f"/energy-bills/{bill_id}/confirm", cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "audited"
