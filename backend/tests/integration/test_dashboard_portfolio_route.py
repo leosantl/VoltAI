@@ -81,3 +81,20 @@ async def test_portfolio_route_is_empty_for_an_organization_with_no_sites(monkey
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.get("/dashboard/portfolio", cookies={COOKIE_NAME: cookie})
     assert resp.json() == {"is_empty": True, "regions": []}
+
+
+@pytest.mark.asyncio
+async def test_portfolio_route_groups_a_site_without_a_region_under_sem_regiao(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    async for session in tenant_scoped_session(org_id):
+        await session.execute(text(
+            "INSERT INTO sites (organization_id, name, area_m2) VALUES (:o, 'Standalone Site', 50)"),
+            {"o": org_id})
+        await session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/dashboard/portfolio", cookies={COOKIE_NAME: cookie})
+    body = resp.json()
+    no_region_bucket = next(r for r in body["regions"] if r["id"] is None)
+    assert no_region_bucket["name"] == "Sem região"
+    assert any(s["name"] == "Standalone Site" for s in no_region_bucket["sites"])
