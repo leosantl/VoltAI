@@ -85,3 +85,39 @@ async def test_import_bill_rejects_unknown_utility_account_id(monkeypatch):
             cookies={COOKIE_NAME: cookie},
         )
     assert resp.status_code == 404
+
+
+from app.models.organization import Organization
+from app.models.site import Site as SiteModel
+from app.models.utility_account import UtilityAccount as UtilityAccountModel
+
+
+@pytest.mark.asyncio
+async def test_import_bill_does_not_resolve_another_orgs_utility_account(monkeypatch):
+    from app import storage as storage_module
+    storage_module._reset_file_storage_for_tests()
+    cookie, _ = await _admin_cookie(monkeypatch)
+    suffix = uuid.uuid4()
+
+    async with AsyncSessionLocal() as session:
+        org_b = Organization(name=f"Bill Import Iso B {suffix}")
+        session.add(org_b)
+        await session.flush()
+        site_b = SiteModel(organization_id=org_b.id, name=f"Org B Site {suffix}", area_m2=1)
+        session.add(site_b)
+        await session.flush()
+        ua_b = UtilityAccountModel(organization_id=org_b.id, site_id=site_b.id,
+                                    utility_provider_name="Prov B", account_number=f"B-{suffix}")
+        session.add(ua_b)
+        await session.commit()
+        ua_b_id = ua_b.id
+
+    csv_content = b"reference_month,issue_date,due_date,total_amount,total_consumption,unit,declared_tariff_modality,line_description,line_category,line_quantity,line_unit,line_unit_price,line_amount\n"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(
+            "/energy-bills/import",
+            data={"utility_account_id": str(ua_b_id)},
+            files={"file": ("bill.csv", csv_content, "text/csv")},
+            cookies={COOKIE_NAME: cookie},
+        )
+    assert resp.status_code == 404
