@@ -74,3 +74,12 @@ async def test_comparison_route_flags_tariff_mismatch_and_lists_previous_bill(mo
     rules = {inc["rule"] for inc in body["inconsistencies"]}
     assert "tariff_mismatch" in rules
     assert len(body["previous_bills"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_comparison_route_returns_404_for_unknown_bill_id(monkeypatch):
+    cookie = await _admin_cookie(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(f"/energy-bills/{uuid.uuid4()}/comparison",
+                                 cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 404
