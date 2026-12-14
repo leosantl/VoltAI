@@ -58,7 +58,14 @@ async def import_meter_readings(
 
     batch.row_count = len(parsed.readings)
     batch.error_count = len(parsed.errors)
-    batch.status = "succeeded"
+    if parsed.errors and not parsed.readings:
+        batch.status = "failed"
+        batch.error_summary = "; ".join(e.reason for e in parsed.errors[:5])
+    elif parsed.errors:
+        batch.status = "partially_failed"
+        batch.error_summary = "; ".join(e.reason for e in parsed.errors[:5])
+    else:
+        batch.status = "succeeded"
     await db.commit()
     return {
         "id": str(batch.id), "status": batch.status, "row_count": batch.row_count,
