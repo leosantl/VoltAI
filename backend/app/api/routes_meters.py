@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
 from app.models.meter import Meter
+from app.models.meter_reading import MeterReading
 from app.models.site import Site
 
 router = APIRouter(tags=["meters"])
@@ -110,3 +111,26 @@ async def update_meter(
         setattr(meter, field_name, value)
     await db.commit()
     return _meter_to_dict(meter)
+
+
+@router.get("/meters/{meter_id}/readings")
+async def list_meter_readings(
+    meter_id: uuid.UUID,
+    session: dict = Depends(require_permission("readings.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    meter = (await db.execute(
+        select(Meter).where(Meter.id == meter_id, Meter.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if meter is None:
+        raise HTTPException(status_code=404, detail="meter not found")
+    rows = (await db.execute(
+        select(MeterReading).where(MeterReading.meter_id == meter_id)
+        .order_by(MeterReading.ts.desc()).limit(500)
+    )).scalars().all()
+    return [
+        {"id": str(r.id), "ts": r.ts.isoformat(), "value": str(r.value), "unit": r.unit,
+         "quality": r.quality}
+        for r in rows
+    ]
