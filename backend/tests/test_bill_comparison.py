@@ -102,3 +102,21 @@ def test_demand_check_is_skipped_when_site_has_no_authorized_demand_registered()
                            authorized_demand_kw=None, previous_bills=[])
 
     assert result.inconsistencies == []
+
+
+def test_previous_bills_are_included_as_plain_comparison_data():
+    from app.billing.comparison import compare_bill
+    from datetime import date
+    bill = _FakeBill(issue_date=date(2026, 2, 10), declared_tariff_modality="convencional",
+                      reference_month=date(2026, 2, 1))
+    effective_tariff = _FakeTariff(modality="convencional")
+    previous = _FakeBill(issue_date=date(2026, 1, 10), declared_tariff_modality="convencional",
+                          reference_month=date(2026, 1, 1), id="bill-0",
+                          total_amount=Decimal("90.00"), total_consumption=Decimal("9.000"))
+
+    result = compare_bill(bill, line_items=[], effective_tariff=effective_tariff,
+                           authorized_demand_kw=None, previous_bills=[previous])
+
+    assert len(result.previous_bills) == 1
+    assert result.previous_bills[0].id == "bill-0"
+    assert result.previous_bills[0].total_amount == "90.00"
