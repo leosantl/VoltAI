@@ -87,3 +87,18 @@ async def test_kpis_route_computes_all_three_m1_5_indicators(monkeypatch):
     assert Decimal(body["kwh_per_m2"]) == Decimal("5.00")
     assert Decimal(body["kwh_per_occupant"]) == Decimal("25.00")
     assert Decimal(body["cost_per_kwh"]) == Decimal("1.5000")
+
+
+@pytest.mark.asyncio
+async def test_kpis_route_is_empty_when_the_site_has_a_meter_but_no_audited_bill(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    suffix = uuid.uuid4()
+    site_id = await _seed_kpi_site(org_id, suffix, area_m2="100.00", occupancy_profile_sql="NULL",
+                                    with_bill=False)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(f"/dashboard/kpis?site_id={site_id}", cookies={COOKIE_NAME: cookie})
+    body = resp.json()
+    assert body["is_empty"] is True
+    assert body["total_consumption_kwh"] is None
+    assert body["kwh_per_m2"] is None
