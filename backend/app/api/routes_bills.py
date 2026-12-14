@@ -1,5 +1,7 @@
+import datetime
 import uuid
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, File as FastAPIFile, status
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
@@ -177,4 +179,45 @@ async def get_energy_bill(
     if bill is None:
         raise HTTPException(status_code=404, detail="energy bill not found")
     line_items = await _load_line_items(db, bill.id)
+    return _bill_to_dict(bill, line_items)
+
+
+class EnergyBillUpdateRequest(BaseModel):
+    reference_month: datetime.date | None = None
+    issue_date: datetime.date | None = None
+    due_date: datetime.date | None = None
+    total_amount: float | None = None
+    total_consumption: float | None = None
+    unit: str | None = None
+    declared_tariff_modality: str | None = None
+    tariff_id: uuid.UUID | None = None
+
+
+@router.patch("/energy-bills/{bill_id}")
+async def update_energy_bill(
+    bill_id: uuid.UUID,
+    payload: EnergyBillUpdateRequest,
+    session: dict = Depends(require_permission("bills.write")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    bill = (await db.execute(
+        select(EnergyBill).where(EnergyBill.id == bill_id, EnergyBill.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if bill is None:
+        raise HTTPException(status_code=404, detail="energy bill not found")
+
+    updates = payload.model_dump(exclude_unset=True)
+    field_confidence = dict(bill.field_confidence or {})
+    for field_name, value in updates.items():
+        setattr(bill, field_name, value)
+        field_confidence[field_name] = 1.0  # a human-provided value is fully trusted
+    bill.field_confidence = field_confidence  # full reassignment: JSONB mutation is not tracked in-place
+
+    # Load line items before commit: `get_db_for_session` wraps the request in an explicit
+    # `session.begin()` context, and executing a new query after an explicit `db.commit()`
+    # inside that context raises `InvalidRequestError` ("closed transaction inside context
+    # manager"). Line items are unaffected by this update, so loading them first is safe.
+    line_items = await _load_line_items(db, bill.id)
+    await db.commit()
     return _bill_to_dict(bill, line_items)
