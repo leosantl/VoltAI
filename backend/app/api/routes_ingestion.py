@@ -1,11 +1,15 @@
 import uuid
 from fastapi import APIRouter, Depends, UploadFile, File as FastAPIFile, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
+from app.ingestion.csv_parser import parse_meter_readings_csv
 from app.models.data_source import DataSource
 from app.models.file import File
 from app.models.ingestion_batch import IngestionBatch
+from app.models.meter import Meter
+from app.models.meter_reading import MeterReading
 from app.storage import get_file_storage
 
 router = APIRouter(tags=["ingestion"])
@@ -39,8 +43,24 @@ async def import_meter_readings(
         size_bytes=len(content), purpose="reading_source", ingestion_batch_id=batch.id,
     ))
 
+    meters = (await db.execute(
+        select(Meter).where(Meter.organization_id == organization_id)
+    )).scalars().all()
+    meter_id_by_serial = {m.serial_number: m.id for m in meters}
+
+    parsed = parse_meter_readings_csv(content, meter_id_by_serial)
+    for reading in parsed.readings:
+        db.add(MeterReading(
+            organization_id=organization_id, meter_id=reading.meter_id, ts=reading.ts,
+            value=reading.value, unit=reading.unit, reading_type=reading.reading_type,
+            quality="good", data_source_id=data_source.id, ingestion_batch_id=batch.id,
+        ))
+
+    batch.row_count = len(parsed.readings)
+    batch.error_count = len(parsed.errors)
     batch.status = "succeeded"
-    batch.row_count = 0
-    batch.error_count = 0
     await db.commit()
-    return {"id": str(batch.id), "status": batch.status, "data_source_id": str(data_source.id)}
+    return {
+        "id": str(batch.id), "status": batch.status, "row_count": batch.row_count,
+        "error_count": batch.error_count, "data_source_id": str(data_source.id),
+    }
