@@ -19,17 +19,26 @@ PERMISSION_CATALOG = [
     ("meters.read", "View meters"),
     ("readings.write", "Import meter readings and manage ingestion batches"),
     ("readings.read", "View meter readings and ingestion batch status"),
+    ("bills.write", "Upload and correct energy bills and their line items"),
+    ("bills.read", "View energy bills, their line items and comparison/audit history"),
+    ("bills.audit", "Confirm an energy bill into audited status"),
+    ("tariffs.write", "Create/update tariffs"),
+    ("tariffs.read", "View tariffs"),
 ]
 
 SYSTEM_ROLES = {
     "org_admin": ["users.manage", "users.view", "memberships.manage",
                   "sites.write", "sites.read", "meters.write", "meters.read",
-                  "readings.write", "readings.read"],
+                  "readings.write", "readings.read",
+                  "bills.write", "bills.read", "bills.audit", "tariffs.write", "tariffs.read"],
     "facility_manager": ["users.view", "sites.write", "sites.read",
                           "meters.write", "meters.read",
-                          "readings.write", "readings.read"],
-    "auditor": ["users.view", "sites.read", "meters.read", "readings.read"],
-    "executive_viewer": ["sites.read", "meters.read", "readings.read"],
+                          "readings.write", "readings.read",
+                          "bills.write", "bills.read", "tariffs.read"],
+    "auditor": ["users.view", "sites.read", "meters.read", "readings.read",
+                "bills.write", "bills.read", "bills.audit", "tariffs.read"],
+    "executive_viewer": ["sites.read", "meters.read", "readings.read",
+                          "bills.read", "tariffs.read"],
 }
 
 
