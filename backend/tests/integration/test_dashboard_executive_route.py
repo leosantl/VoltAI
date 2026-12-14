@@ -85,3 +85,17 @@ async def test_executive_route_is_empty_for_an_organization_with_no_sites(monkey
         resp = await client.get("/dashboard/executive", cookies={COOKIE_NAME: cookie})
     assert resp.json() == {"is_empty": True, "ranking": [], "total_cost_amount": None,
                             "total_consumption_kwh": None}
+
+
+@pytest.mark.asyncio
+async def test_executive_route_is_empty_when_sites_exist_but_none_has_an_audited_bill(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    async for session in tenant_scoped_session(org_id):
+        await session.execute(text(
+            "INSERT INTO sites (organization_id, name, area_m2) VALUES (:o, 'No Bill Site', 10)"),
+            {"o": org_id})
+        await session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/dashboard/executive", cookies={COOKIE_NAME: cookie})
+    assert resp.json()["is_empty"] is True
