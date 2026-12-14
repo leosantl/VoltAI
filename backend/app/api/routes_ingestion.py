@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends, UploadFile, File as FastAPIFile, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File as FastAPIFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
@@ -70,4 +70,23 @@ async def import_meter_readings(
     return {
         "id": str(batch.id), "status": batch.status, "row_count": batch.row_count,
         "error_count": batch.error_count, "data_source_id": str(data_source.id),
+    }
+
+
+@router.get("/ingestion-batches/{batch_id}")
+async def get_ingestion_batch(
+    batch_id: uuid.UUID,
+    session: dict = Depends(require_permission("readings.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    batch = (await db.execute(
+        select(IngestionBatch).where(IngestionBatch.id == batch_id,
+                                      IngestionBatch.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if batch is None:
+        raise HTTPException(status_code=404, detail="batch not found")
+    return {
+        "id": str(batch.id), "status": batch.status, "row_count": batch.row_count,
+        "error_count": batch.error_count, "error_summary": batch.error_summary,
     }
