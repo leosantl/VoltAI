@@ -48,3 +48,22 @@ def test_due_date_is_optional_and_absence_does_not_lower_confidence():
     assert parsed.due_date is None
     assert "due_date" not in parsed.field_confidence
     assert parsed.field_confidence["total_amount"] == 1.0
+
+
+def test_missing_total_amount_falls_back_to_sum_of_line_items_with_lower_confidence():
+    from app.billing.bill_template_parser import parse_energy_bill_csv
+    csv_bytes = (
+        "reference_month,issue_date,due_date,total_amount,total_consumption,unit,"
+        "declared_tariff_modality,line_description,line_category,line_quantity,line_unit,"
+        "line_unit_price,line_amount\n"
+        "2026-01-01,2026-01-10,,,1000.000,kWh,convencional,"
+        "Consumo ponta,energy,800.000,kWh,1.5,1200.00\n"
+        "2026-01-01,2026-01-10,,,1000.000,kWh,convencional,"
+        "Demanda contratada,demand,50.000,kW,0,300.00\n"
+    ).encode("utf-8")
+
+    parsed = parse_energy_bill_csv(csv_bytes)
+
+    assert parsed.total_amount == Decimal("1500.00")
+    assert parsed.field_confidence["total_amount"] == 0.6
+    assert len(parsed.line_items) == 2
