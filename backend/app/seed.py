@@ -24,21 +24,26 @@ PERMISSION_CATALOG = [
     ("bills.audit", "Confirm an energy bill into audited status"),
     ("tariffs.write", "Create/update tariffs"),
     ("tariffs.read", "View tariffs"),
+    ("dashboard.read", "View consumption dashboards, portfolio drill-down and executive KPIs"),
 ]
 
 SYSTEM_ROLES = {
     "org_admin": ["users.manage", "users.view", "memberships.manage",
                   "sites.write", "sites.read", "meters.write", "meters.read",
                   "readings.write", "readings.read",
-                  "bills.write", "bills.read", "bills.audit", "tariffs.write", "tariffs.read"],
+                  "bills.write", "bills.read", "bills.audit", "tariffs.write", "tariffs.read",
+                  "dashboard.read"],
     "facility_manager": ["users.view", "sites.write", "sites.read",
                           "meters.write", "meters.read",
                           "readings.write", "readings.read",
-                          "bills.write", "bills.read", "tariffs.read"],
+                          "bills.write", "bills.read", "tariffs.read",
+                          "dashboard.read"],
     "auditor": ["users.view", "sites.read", "meters.read", "readings.read",
-                "bills.write", "bills.read", "bills.audit", "tariffs.read"],
+                "bills.write", "bills.read", "bills.audit", "tariffs.read",
+                "dashboard.read"],
     "executive_viewer": ["sites.read", "meters.read", "readings.read",
-                          "bills.read", "tariffs.read"],
+                          "bills.read", "tariffs.read",
+                          "dashboard.read"],
 }
 
 
