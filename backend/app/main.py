@@ -9,6 +9,7 @@ from app.api.routes_meters import router as meters_router
 from app.api.routes_ingestion import router as ingestion_router
 from app.api.routes_tariffs import router as tariffs_router
 from app.api.routes_bills import router as bills_router
+from app.api.routes_dashboard import router as dashboard_router
 
 
 def create_app() -> FastAPI:
@@ -23,6 +24,7 @@ def create_app() -> FastAPI:
     application.include_router(ingestion_router)
     application.include_router(tariffs_router)
     application.include_router(bills_router)
+    application.include_router(dashboard_router)
     return application
 
 
