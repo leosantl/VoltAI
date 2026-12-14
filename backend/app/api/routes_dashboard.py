@@ -11,6 +11,7 @@ from app.db import get_db_for_session
 from app.models.energy_bill import EnergyBill
 from app.models.meter import Meter
 from app.models.meter_reading import MeterReading
+from app.models.region import Region
 from app.models.site import Site
 from app.models.utility_account import UtilityAccount
 
@@ -221,3 +222,55 @@ async def get_site_kpis(
         "kwh_per_occupant": str(occupant_kwh) if occupant_kwh is not None else None,
         "cost_per_kwh": str(kwh_cost) if kwh_cost is not None else None,
     }
+
+
+async def _site_totals(
+    db: AsyncSession, organization_id: uuid.UUID, site_id: uuid.UUID, start: date, end: date,
+) -> tuple[Decimal | None, Decimal | None]:
+    return (await db.execute(
+        select(func.sum(EnergyBill.total_consumption), func.sum(EnergyBill.total_amount))
+        .join(UtilityAccount, UtilityAccount.id == EnergyBill.utility_account_id)
+        .where(
+            UtilityAccount.site_id == site_id,
+            EnergyBill.organization_id == organization_id,
+            EnergyBill.status == "audited",
+            EnergyBill.reference_month >= start,
+            EnergyBill.reference_month < _month_end_exclusive(end),
+        )
+    )).one()
+
+
+@router.get("/dashboard/portfolio")
+async def get_portfolio_dashboard(
+    start: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    session: dict = Depends(require_permission("dashboard.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    sites = (await db.execute(select(Site).where(Site.organization_id == organization_id))).scalars().all()
+    if not sites:
+        return {"is_empty": True, "regions": []}
+
+    window_start, window_end = _resolve_window(start, end)
+    regions = (await db.execute(select(Region).where(Region.organization_id == organization_id))).scalars().all()
+    region_by_id = {r.id: r for r in regions}
+
+    buckets: dict[uuid.UUID | None, list[dict]] = {}
+    for site in sites:
+        total_consumption, total_cost = await _site_totals(db, organization_id, site.id, window_start, window_end)
+        buckets.setdefault(site.region_id, []).append({
+            "id": str(site.id), "name": site.name, "type": site.type,
+            "total_consumption_kwh": str(total_consumption) if total_consumption is not None else None,
+            "total_cost_amount": str(total_cost) if total_cost is not None else None,
+        })
+
+    region_payload = [
+        {
+            "id": str(region_id) if region_id is not None else None,
+            "name": region_by_id[region_id].name if region_id in region_by_id else "Sem região",
+            "sites": site_rows,
+        }
+        for region_id, site_rows in buckets.items()
+    ]
+    return {"is_empty": False, "regions": region_payload}
