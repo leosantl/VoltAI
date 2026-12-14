@@ -4,6 +4,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.analytics.kpi import cost_per_kwh, kwh_per_m2, kwh_per_occupant
 from app.analytics.period_series import PeriodPoint, build_period_series, shift_period_back
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
@@ -173,3 +174,50 @@ async def get_equipment_consumption_dashboard(
         })
 
     return {"site_id": str(site_id), "is_empty": False, "equipment": equipment_payload}
+
+
+def _empty_kpis(site_id: uuid.UUID) -> dict:
+    return {"site_id": str(site_id), "is_empty": True, "total_consumption_kwh": None,
+            "total_cost_amount": None, "kwh_per_m2": None, "kwh_per_occupant": None,
+            "cost_per_kwh": None}
+
+
+@router.get("/dashboard/kpis")
+async def get_site_kpis(
+    site_id: uuid.UUID,
+    start: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    session: dict = Depends(require_permission("dashboard.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    site = await _get_site_or_404(db, organization_id, site_id)
+
+    if await _meter_count(db, site_id) == 0:
+        return _empty_kpis(site_id)
+
+    window_start, window_end = _resolve_window(start, end)
+    total_consumption, total_cost = (await db.execute(
+        select(func.sum(EnergyBill.total_consumption), func.sum(EnergyBill.total_amount))
+        .join(UtilityAccount, UtilityAccount.id == EnergyBill.utility_account_id)
+        .where(
+            UtilityAccount.site_id == site_id,
+            EnergyBill.organization_id == organization_id,
+            EnergyBill.status == "audited",
+            EnergyBill.reference_month >= window_start,
+            EnergyBill.reference_month < _month_end_exclusive(window_end),
+        )
+    )).one()
+
+    if total_consumption is None:
+        return _empty_kpis(site_id)
+
+    occupant_kwh = kwh_per_occupant(total_consumption, site.occupancy_profile)
+    kwh_cost = cost_per_kwh(total_cost, total_consumption)
+    return {
+        "site_id": str(site_id), "is_empty": False,
+        "total_consumption_kwh": str(total_consumption), "total_cost_amount": str(total_cost),
+        "kwh_per_m2": str(kwh_per_m2(total_consumption, site.area_m2)),
+        "kwh_per_occupant": str(occupant_kwh) if occupant_kwh is not None else None,
+        "cost_per_kwh": str(kwh_cost) if kwh_cost is not None else None,
+    }
