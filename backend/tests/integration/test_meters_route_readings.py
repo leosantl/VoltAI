@@ -11,6 +11,10 @@ from app.db import AsyncSessionLocal
 from app.seed import seed_all, DEMO_USER_EMAIL
 from app.models.user import User
 from app.models.membership import Membership
+from app.models.organization import Organization
+from app.models.role import Role
+from app.models.permission import Permission
+from app.models.role_permission import RolePermission
 
 
 async def _admin_cookie(monkeypatch):
@@ -62,3 +66,45 @@ async def test_get_meter_readings_lists_imported_readings_most_recent_first(monk
     readings = resp.json()
     assert len(readings) == 2
     assert readings[0]["ts"] > readings[1]["ts"]  # most recent first
+
+
+@pytest.mark.asyncio
+async def test_org_b_gets_404_reading_org_as_meter_readings(monkeypatch):
+    cookie_a = await _admin_cookie(monkeypatch)
+    suffix = uuid.uuid4()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        site_a = (await client.post(
+            "/sites", json={"name": f"Org A Readings Site {suffix}", "area_m2": 1},
+            cookies={COOKIE_NAME: cookie_a})).json()
+        meter_a = (await client.post(
+            "/meters", json={"site_id": site_a["id"], "serial_number": f"SN-{suffix}"},
+            cookies={COOKIE_NAME: cookie_a})).json()
+        meter_id = meter_a["id"]
+
+    async with AsyncSessionLocal() as session:
+        org_b = Organization(name=f"Readings Iso B {suffix}")
+        session.add(org_b)
+        await session.flush()
+        role_b = Role(organization_id=org_b.id, name="readings_reader_b", is_system_role=False)
+        session.add(role_b)
+        await session.flush()
+        readings_read = (await session.execute(
+            select(Permission).where(Permission.code == "readings.read"))).scalar_one()
+        session.add(RolePermission(role_id=role_b.id, permission_id=readings_read.id))
+        user_b = User(email=f"readings-iso-b-{suffix}@test.local")
+        session.add(user_b)
+        await session.flush()
+        session.add(Membership(organization_id=org_b.id, user_id=user_b.id, role_id=role_b.id,
+                                status="active"))
+        await session.commit()
+
+    fake = FakeRedis()
+    monkeypatch.setattr(dependencies, "get_redis", lambda: fake)
+    store = SessionStore(fake)
+    session_id_b = await store.create({"user_id": str(user_b.id), "organization_id": str(org_b.id)})
+    cookie_b = sign_session_id(session_id_b)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp_b = await client.get(f"/meters/{meter_id}/readings", cookies={COOKIE_NAME: cookie_b})
+    assert resp_b.status_code == 404
