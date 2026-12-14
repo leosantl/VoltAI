@@ -1,6 +1,6 @@
 // frontend/components/ConsumptionChart.test.tsx
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import * as dashboardApi from "../lib/dashboard";
 import { ConsumptionChart } from "./ConsumptionChart";
 
@@ -35,5 +35,24 @@ describe("ConsumptionChart", () => {
     render(<ConsumptionChart siteId="s1" />);
 
     expect(await screen.findByText(/nenhum medidor cadastrado/i)).toBeInTheDocument();
+  });
+});
+
+describe("ConsumptionChart período anterior toggle", () => {
+  it("switches the displayed table to the real previous-period values on click", async () => {
+    vi.spyOn(dashboardApi, "getConsumptionDashboard").mockResolvedValue({
+      site_id: "s1", is_empty: false,
+      current_period: [{ period: "2026-01", consumption_kwh: "500.000", has_data: true }],
+      previous_period: [{ period: "2025-01", consumption_kwh: "300.000", has_data: true }],
+    });
+
+    render(<ConsumptionChart siteId="s1" />);
+    await screen.findByText("500.000");
+
+    fireEvent.click(screen.getByText("Ver período anterior"));
+
+    expect(await screen.findByText("300.000")).toBeInTheDocument();
+    expect(screen.queryByText("500.000")).not.toBeInTheDocument();
+    expect(screen.getByText("Ver período atual")).toBeInTheDocument();
   });
 });
