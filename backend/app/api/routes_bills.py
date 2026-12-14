@@ -4,14 +4,40 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
 from app.billing.bill_template_parser import BillParseError, parse_energy_bill_csv
+from app.config import settings
 from app.db import get_db_for_session
+from app.models.bill_line_item import BillLineItem
 from app.models.data_source import DataSource
+from app.models.energy_bill import EnergyBill
 from app.models.file import File
 from app.models.ingestion_batch import IngestionBatch
+from app.models.tariff import Tariff
 from app.models.utility_account import UtilityAccount
 from app.storage import get_file_storage
 
 router = APIRouter(tags=["bills"])
+
+
+def _bill_to_dict(bill: EnergyBill, line_items: list[BillLineItem]) -> dict:
+    return {
+        "id": str(bill.id), "organization_id": str(bill.organization_id),
+        "utility_account_id": str(bill.utility_account_id),
+        "ingestion_batch_id": str(bill.ingestion_batch_id),
+        "reference_month": bill.reference_month.isoformat(), "issue_date": bill.issue_date.isoformat(),
+        "due_date": bill.due_date.isoformat() if bill.due_date else None,
+        "total_amount": str(bill.total_amount), "total_consumption": str(bill.total_consumption),
+        "unit": bill.unit, "declared_tariff_modality": bill.declared_tariff_modality,
+        "tariff_id": str(bill.tariff_id) if bill.tariff_id else None, "status": bill.status,
+        "source_file_id": str(bill.source_file_id), "field_confidence": bill.field_confidence,
+        "confirmed_by_user_id": str(bill.confirmed_by_user_id) if bill.confirmed_by_user_id else None,
+        "confirmed_at": bill.confirmed_at.isoformat() if bill.confirmed_at else None,
+        "line_items": [
+            {"id": str(li.id), "description": li.description, "category": li.category,
+             "quantity": str(li.quantity), "unit": li.unit, "unit_price": str(li.unit_price),
+             "amount": str(li.amount)}
+            for li in line_items
+        ],
+    }
 
 
 @router.post("/energy-bills/import", status_code=status.HTTP_201_CREATED)
@@ -56,7 +82,7 @@ async def import_energy_bill(
     await db.flush()
 
     try:
-        parse_energy_bill_csv(content)
+        parsed = parse_energy_bill_csv(content)
     except BillParseError as exc:
         batch.status = "failed"
         batch.error_summary = str(exc)
@@ -66,6 +92,53 @@ async def import_energy_bill(
         return {"id": str(batch.id), "status": batch.status, "error_summary": batch.error_summary,
                 "energy_bill_id": None}
 
-    batch.status = "succeeded"
+    effective_tariffs = (await db.execute(
+        select(Tariff).where(
+            Tariff.utility_account_id == utility_account_id,
+            Tariff.organization_id == organization_id,
+            Tariff.effective_from <= parsed.issue_date,
+            (Tariff.effective_to.is_(None)) | (Tariff.effective_to >= parsed.issue_date),
+        )
+    )).scalars().all()
+    field_confidence = dict(parsed.field_confidence)
+    tariff_id = None
+    if len(effective_tariffs) == 1:
+        tariff_id = effective_tariffs[0].id
+        field_confidence["tariff_id"] = 1.0
+    else:
+        field_confidence["tariff_id"] = 0.0
+
+    bill_status = (
+        "under_review" if min(field_confidence.values()) < settings.bill_review_confidence_threshold
+        else "imported"
+    )
+    bill = EnergyBill(
+        organization_id=organization_id, utility_account_id=utility_account_id,
+        ingestion_batch_id=batch.id, reference_month=parsed.reference_month,
+        issue_date=parsed.issue_date, due_date=parsed.due_date, total_amount=parsed.total_amount,
+        total_consumption=parsed.total_consumption, unit=parsed.unit,
+        declared_tariff_modality=parsed.declared_tariff_modality, tariff_id=tariff_id,
+        source_file_id=source_file.id, field_confidence=field_confidence, status=bill_status,
+    )
+    db.add(bill)
+    await db.flush()
+
+    line_items: list[BillLineItem] = []
+    for item in parsed.line_items:
+        line_item = BillLineItem(
+            organization_id=organization_id, energy_bill_id=bill.id, description=item.description,
+            category=item.category, quantity=item.quantity, unit=item.unit,
+            unit_price=item.unit_price, amount=item.amount,
+        )
+        db.add(line_item)
+        line_items.append(line_item)
+
+    batch.row_count = len(parsed.line_items)
+    batch.error_count = len(parsed.line_item_errors)
+    batch.status = "partially_failed" if parsed.line_item_errors else "succeeded"
+    if parsed.line_item_errors:
+        batch.error_summary = "; ".join(e.reason for e in parsed.line_item_errors[:5])
     await db.commit()
-    return {"id": str(batch.id), "status": batch.status, "energy_bill_id": None}
+
+    return {"id": str(batch.id), "status": bill.status, "energy_bill_id": str(bill.id),
+            "bill": _bill_to_dict(bill, line_items)}
