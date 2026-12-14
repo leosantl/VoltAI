@@ -24,3 +24,11 @@ def test_build_period_series_never_interpolates_a_missing_month():
     assert gap.period == "2026-02"
     assert gap.value is None
     assert gap.has_data is False
+
+
+def test_build_period_series_spans_a_year_boundary():
+    from app.analytics.period_series import build_period_series
+
+    points = build_period_series({}, date(2025, 11, 1), date(2026, 2, 1))
+    assert [p.period for p in points] == ["2025-11", "2025-12", "2026-01", "2026-02"]
+    assert all(not p.has_data for p in points)
