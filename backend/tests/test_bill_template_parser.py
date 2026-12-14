@@ -1,6 +1,8 @@
 import datetime
 from decimal import Decimal
 
+import pytest
+
 
 def test_parses_valid_bill_with_full_confidence_and_optional_due_date():
     from app.billing.bill_template_parser import parse_energy_bill_csv
@@ -88,3 +90,29 @@ def test_unknown_line_category_is_a_captured_error_other_rows_still_parsed():
     assert len(parsed.line_item_errors) == 1
     assert parsed.line_item_errors[0].row_number == 2
     assert "nonsense" in parsed.line_item_errors[0].reason
+
+
+def test_zero_data_rows_raises_bill_parse_error():
+    from app.billing.bill_template_parser import parse_energy_bill_csv, BillParseError
+    csv_bytes = (
+        "reference_month,issue_date,due_date,total_amount,total_consumption,unit,"
+        "declared_tariff_modality,line_description,line_category,line_quantity,line_unit,"
+        "line_unit_price,line_amount\n"
+    ).encode("utf-8")
+
+    with pytest.raises(BillParseError, match="no data rows"):
+        parse_energy_bill_csv(csv_bytes)
+
+
+def test_missing_required_header_field_with_no_fallback_raises_bill_parse_error():
+    from app.billing.bill_template_parser import parse_energy_bill_csv, BillParseError
+    csv_bytes = (
+        "reference_month,issue_date,due_date,total_amount,total_consumption,unit,"
+        "declared_tariff_modality,line_description,line_category,line_quantity,line_unit,"
+        "line_unit_price,line_amount\n"
+        ",2026-01-10,,1500.00,1000.000,kWh,convencional,"
+        "Consumo ponta,energy,1000.000,kWh,1.5,1500.00\n"
+    ).encode("utf-8")
+
+    with pytest.raises(BillParseError, match="reference_month"):
+        parse_energy_bill_csv(csv_bytes)
