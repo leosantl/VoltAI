@@ -120,3 +120,11 @@ async def test_consumption_dashboard_is_empty_for_a_site_with_no_meters(monkeypa
     assert resp.status_code == 200
     body = resp.json()
     assert body == {"site_id": str(site_id), "is_empty": True, "current_period": [], "previous_period": []}
+
+
+@pytest.mark.asyncio
+async def test_consumption_dashboard_returns_404_for_unknown_site(monkeypatch):
+    cookie, _ = await _admin_cookie(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(f"/dashboard/consumption?site_id={uuid.uuid4()}", cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 404
