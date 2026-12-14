@@ -84,3 +84,29 @@ async def get_meter(
     if meter is None:
         raise HTTPException(status_code=404, detail="meter not found")
     return _meter_to_dict(meter)
+
+
+class MeterUpdateRequest(BaseModel):
+    utility_account_id: uuid.UUID | None = None
+    meter_type: str | None = None
+    unit: str | None = None
+    status: str | None = None
+
+
+@router.patch("/meters/{meter_id}")
+async def update_meter(
+    meter_id: uuid.UUID,
+    payload: MeterUpdateRequest,
+    session: dict = Depends(require_permission("meters.write")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    meter = (await db.execute(
+        select(Meter).where(Meter.id == meter_id, Meter.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if meter is None:
+        raise HTTPException(status_code=404, detail="meter not found")
+    for field_name, value in payload.model_dump(exclude_unset=True).items():
+        setattr(meter, field_name, value)
+    await db.commit()
+    return _meter_to_dict(meter)
