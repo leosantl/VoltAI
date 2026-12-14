@@ -69,3 +69,19 @@ async def test_import_bill_preserves_original_file_even_when_parsing_fails(monke
         )).scalar_one()
     assert file_row.purpose == "bill_source"
     assert file_row.original_filename == "bill.csv"
+
+
+@pytest.mark.asyncio
+async def test_import_bill_rejects_unknown_utility_account_id(monkeypatch):
+    from app import storage as storage_module
+    storage_module._reset_file_storage_for_tests()
+    cookie, _ = await _admin_cookie(monkeypatch)
+    csv_content = b"reference_month,issue_date,due_date,total_amount,total_consumption,unit,declared_tariff_modality,line_description,line_category,line_quantity,line_unit,line_unit_price,line_amount\n"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(
+            "/energy-bills/import",
+            data={"utility_account_id": str(uuid.uuid4())},
+            files={"file": ("bill.csv", csv_content, "text/csv")},
+            cookies={COOKIE_NAME: cookie},
+        )
+    assert resp.status_code == 404
