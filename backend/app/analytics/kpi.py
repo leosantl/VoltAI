@@ -15,3 +15,16 @@ def kwh_per_m2(total_consumption_kwh: Decimal, area_m2: Decimal) -> Decimal:
     if area_m2 <= 0:
         raise ValueError("area_m2 must be positive")
     return (total_consumption_kwh / area_m2).quantize(_AREA_SCALE, rounding=ROUND_HALF_UP)
+
+
+def occupant_count_from_profile(occupancy_profile: dict | None) -> int | None:
+    """Number of occupants = sites.occupancy_profile['occupant_count'] when present and a
+    positive integer; None (not zero, not assumed) when the site has no occupancy_profile or no
+    usable occupant_count — the explicit "nao disponivel" case, distinct from a genuinely
+    zero-occupant site."""
+    if not occupancy_profile:
+        return None
+    count = occupancy_profile.get("occupant_count")
+    if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+        return None
+    return count
