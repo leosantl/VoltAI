@@ -88,3 +88,20 @@ async def test_equipment_dashboard_is_empty_when_the_site_has_no_equipment_meter
         resp = await client.get(f"/dashboard/consumption/equipment?site_id={site_id}", cookies={COOKIE_NAME: cookie})
     body = resp.json()
     assert body == {"site_id": str(site_id), "is_empty": True, "equipment": []}
+
+
+@pytest.mark.asyncio
+async def test_equipment_dashboard_shows_a_gap_for_a_month_with_no_readings(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    suffix = uuid.uuid4()
+    site_id, _ = await _seed_site_with_equipment_readings(org_id, suffix)  # Jan + Mar only, no Feb
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(
+            f"/dashboard/consumption/equipment?site_id={site_id}&start=2026-01-01&end=2026-03-01",
+            cookies={COOKIE_NAME: cookie},
+        )
+    body = resp.json()
+    points_by_period = {p["period"]: p for p in body["equipment"][0]["current_period"]}
+    assert points_by_period["2026-02"]["has_data"] is False
+    assert points_by_period["2026-02"]["consumption_kwh"] is None
