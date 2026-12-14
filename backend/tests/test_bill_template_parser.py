@@ -67,3 +67,24 @@ def test_missing_total_amount_falls_back_to_sum_of_line_items_with_lower_confide
     assert parsed.total_amount == Decimal("1500.00")
     assert parsed.field_confidence["total_amount"] == 0.6
     assert len(parsed.line_items) == 2
+
+
+def test_unknown_line_category_is_a_captured_error_other_rows_still_parsed():
+    from app.billing.bill_template_parser import parse_energy_bill_csv
+    csv_bytes = (
+        "reference_month,issue_date,due_date,total_amount,total_consumption,unit,"
+        "declared_tariff_modality,line_description,line_category,line_quantity,line_unit,"
+        "line_unit_price,line_amount\n"
+        "2026-01-01,2026-01-10,,1500.00,1000.000,kWh,convencional,"
+        "Item estranho,nonsense,1,un,1,1\n"
+        "2026-01-01,2026-01-10,,1500.00,1000.000,kWh,convencional,"
+        "Consumo ponta,energy,1000.000,kWh,1.5,1500.00\n"
+    ).encode("utf-8")
+
+    parsed = parse_energy_bill_csv(csv_bytes)
+
+    assert len(parsed.line_items) == 1
+    assert parsed.line_items[0].category == "energy"
+    assert len(parsed.line_item_errors) == 1
+    assert parsed.line_item_errors[0].row_number == 2
+    assert "nonsense" in parsed.line_item_errors[0].reason
