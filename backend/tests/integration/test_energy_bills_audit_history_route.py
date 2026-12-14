@@ -67,3 +67,12 @@ async def test_audit_history_lists_create_patch_and_confirm_events(monkeypatch):
     actions = [e["action"] for e in entries]
     assert actions.count("create") == 1
     assert actions.count("update") == 2  # the PATCH correction + the confirm transition
+
+
+@pytest.mark.asyncio
+async def test_audit_history_returns_404_for_unknown_bill_id(monkeypatch):
+    cookie, _ = await _admin_cookie(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(f"/energy-bills/{uuid.uuid4()}/audit-history",
+                                 cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 404
