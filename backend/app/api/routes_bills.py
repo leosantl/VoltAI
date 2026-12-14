@@ -1,5 +1,6 @@
 import datetime
 import uuid
+from datetime import timezone
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, File as FastAPIFile, status
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -218,6 +219,40 @@ async def update_energy_bill(
     # `session.begin()` context, and executing a new query after an explicit `db.commit()`
     # inside that context raises `InvalidRequestError` ("closed transaction inside context
     # manager"). Line items are unaffected by this update, so loading them first is safe.
+    line_items = await _load_line_items(db, bill.id)
+    await db.commit()
+    return _bill_to_dict(bill, line_items)
+
+
+@router.post("/energy-bills/{bill_id}/confirm")
+async def confirm_energy_bill(
+    bill_id: uuid.UUID,
+    session: dict = Depends(require_permission("bills.audit")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    bill = (await db.execute(
+        select(EnergyBill).where(EnergyBill.id == bill_id, EnergyBill.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if bill is None:
+        raise HTTPException(status_code=404, detail="energy bill not found")
+    if bill.status not in ("imported", "under_review"):
+        raise HTTPException(status_code=409, detail=f"cannot confirm a bill in status {bill.status!r}")
+
+    low_confidence = sorted(
+        f for f, c in (bill.field_confidence or {}).items()
+        if c < settings.bill_review_confidence_threshold
+    )
+    if low_confidence:
+        raise HTTPException(
+            status_code=409,
+            detail=f"low confidence fields pending manual review: {', '.join(low_confidence)}",
+        )
+
+    bill.status = "audited"
+    bill.confirmed_by_user_id = uuid.UUID(session["user_id"])
+    bill.confirmed_at = datetime.datetime.now(timezone.utc)
+    # Load line items before commit: see the comment in `update_energy_bill` above.
     line_items = await _load_line_items(db, bill.id)
     await db.commit()
     return _bill_to_dict(bill, line_items)
