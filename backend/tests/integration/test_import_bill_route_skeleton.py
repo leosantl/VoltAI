@@ -1,0 +1,71 @@
+import uuid
+import pytest
+from httpx import ASGITransport, AsyncClient
+from fakeredis.aioredis import FakeRedis
+from sqlalchemy import select
+from app.main import app
+from app.auth import dependencies
+from app.auth.session import SessionStore
+from app.auth.cookies import sign_session_id, COOKIE_NAME
+from app.db import AsyncSessionLocal, tenant_scoped_session
+from app.seed import seed_all, DEMO_USER_EMAIL
+from app.models.user import User
+from app.models.membership import Membership
+from app.models.file import File
+from app.models.ingestion_batch import IngestionBatch
+
+
+async def _admin_cookie(monkeypatch):
+    async with AsyncSessionLocal() as session:
+        await seed_all(session)
+        await session.commit()
+        admin = (await session.execute(select(User).where(User.email == DEMO_USER_EMAIL))).scalar_one()
+        membership = (await session.execute(
+            select(Membership).where(Membership.user_id == admin.id))).scalar_one()
+    fake = FakeRedis()
+    monkeypatch.setattr(dependencies, "get_redis", lambda: fake)
+    store = SessionStore(fake)
+    session_id = await store.create(
+        {"user_id": str(admin.id), "organization_id": str(membership.organization_id)})
+    return sign_session_id(session_id), str(membership.organization_id)
+
+
+@pytest.mark.asyncio
+async def test_import_bill_preserves_original_file_even_when_parsing_fails(monkeypatch):
+    from app import storage as storage_module
+    storage_module._reset_file_storage_for_tests()
+    cookie, org_id = await _admin_cookie(monkeypatch)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        site = (await client.post("/sites", json={"name": f"Bill Site {uuid.uuid4()}",
+                                                    "area_m2": 100}, cookies={COOKIE_NAME: cookie})).json()
+        ua = (await client.post("/utility-accounts", json={
+            "site_id": site["id"], "utility_provider_name": "Prov",
+            "account_number": f"ACC-{uuid.uuid4()}"}, cookies={COOKIE_NAME: cookie})).json()
+
+        # Header-only CSV: guaranteed to fail parsing (zero data rows), per Task 21.
+        csv_content = (
+            "reference_month,issue_date,due_date,total_amount,total_consumption,unit,"
+            "declared_tariff_modality,line_description,line_category,line_quantity,line_unit,"
+            "line_unit_price,line_amount\n"
+        ).encode("utf-8")
+        resp = await client.post(
+            "/energy-bills/import",
+            data={"utility_account_id": ua["id"]},
+            files={"file": ("bill.csv", csv_content, "text/csv")},
+            cookies={COOKIE_NAME: cookie},
+        )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["status"] == "failed"
+    assert body["energy_bill_id"] is None
+
+    async for session in tenant_scoped_session(org_id):
+        batch = (await session.execute(
+            select(IngestionBatch).where(IngestionBatch.id == uuid.UUID(body["id"]))
+        )).scalar_one()
+        file_row = (await session.execute(
+            select(File).where(File.ingestion_batch_id == batch.id)
+        )).scalar_one()
+    assert file_row.purpose == "bill_source"
+    assert file_row.original_filename == "bill.csv"
