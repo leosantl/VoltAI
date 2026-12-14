@@ -77,3 +77,23 @@ async def test_get_tariff_unknown_id_returns_404(monkeypatch):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.get(f"/tariffs/{uuid.uuid4()}", cookies={COOKIE_NAME: cookie})
     assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_patch_tariff_closes_effective_to(monkeypatch):
+    cookie, _ = await _admin_cookie(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        site = (await client.post("/sites", json={"name": f"Tariff Site 3 {uuid.uuid4()}",
+                                                    "area_m2": 100}, cookies={COOKIE_NAME: cookie})).json()
+        ua = (await client.post("/utility-accounts", json={
+            "site_id": site["id"], "utility_provider_name": "Concessionaria Z3",
+            "account_number": f"ACC-{uuid.uuid4()}"}, cookies={COOKIE_NAME: cookie})).json()
+        created = (await client.post("/tariffs", json={
+            "utility_account_id": ua["id"], "effective_from": "2026-01-01"},
+            cookies={COOKIE_NAME: cookie})).json()
+
+        resp = await client.patch(f"/tariffs/{created['id']}",
+                                   json={"effective_to": "2026-06-30"},
+                                   cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 200
+    assert resp.json()["effective_to"] == "2026-06-30"

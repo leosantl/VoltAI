@@ -84,3 +84,29 @@ async def get_tariff(
     if tariff is None:
         raise HTTPException(status_code=404, detail="tariff not found")
     return _tariff_to_dict(tariff)
+
+
+class TariffUpdateRequest(BaseModel):
+    modality: str | None = None
+    effective_to: datetime.date | None = None
+    rates: dict | None = None
+    source: str | None = None
+
+
+@router.patch("/tariffs/{tariff_id}")
+async def update_tariff(
+    tariff_id: uuid.UUID,
+    payload: TariffUpdateRequest,
+    session: dict = Depends(require_permission("tariffs.write")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    tariff = (await db.execute(
+        select(Tariff).where(Tariff.id == tariff_id, Tariff.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if tariff is None:
+        raise HTTPException(status_code=404, detail="tariff not found")
+    for field_name, value in payload.model_dump(exclude_unset=True).items():
+        setattr(tariff, field_name, value)
+    await db.commit()
+    return _tariff_to_dict(tariff)
