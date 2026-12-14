@@ -51,3 +51,29 @@ async def test_post_and_get_tariffs_scoped_to_session_org(monkeypatch):
                                       cookies={COOKIE_NAME: cookie})
     assert list_resp.status_code == 200
     assert any(t["id"] == body["id"] for t in list_resp.json())
+
+
+@pytest.mark.asyncio
+async def test_get_tariff_by_id(monkeypatch):
+    cookie, _ = await _admin_cookie(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        site = (await client.post("/sites", json={"name": f"Tariff Site 2 {uuid.uuid4()}",
+                                                    "area_m2": 100}, cookies={COOKIE_NAME: cookie})).json()
+        ua = (await client.post("/utility-accounts", json={
+            "site_id": site["id"], "utility_provider_name": "Concessionaria Z2",
+            "account_number": f"ACC-{uuid.uuid4()}"}, cookies={COOKIE_NAME: cookie})).json()
+        created = (await client.post("/tariffs", json={
+            "utility_account_id": ua["id"], "effective_from": "2026-01-01"},
+            cookies={COOKIE_NAME: cookie})).json()
+
+        resp = await client.get(f"/tariffs/{created['id']}", cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 200
+    assert resp.json()["id"] == created["id"]
+
+
+@pytest.mark.asyncio
+async def test_get_tariff_unknown_id_returns_404(monkeypatch):
+    cookie, _ = await _admin_cookie(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(f"/tariffs/{uuid.uuid4()}", cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 404

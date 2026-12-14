@@ -66,3 +66,21 @@ async def list_tariffs(
         query = query.where(Tariff.utility_account_id == utility_account_id)
     rows = (await db.execute(query)).scalars().all()
     return [_tariff_to_dict(t) for t in rows]
+
+
+from fastapi import HTTPException
+
+
+@router.get("/tariffs/{tariff_id}")
+async def get_tariff(
+    tariff_id: uuid.UUID,
+    session: dict = Depends(require_permission("tariffs.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    tariff = (await db.execute(
+        select(Tariff).where(Tariff.id == tariff_id, Tariff.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if tariff is None:
+        raise HTTPException(status_code=404, detail="tariff not found")
+    return _tariff_to_dict(tariff)
