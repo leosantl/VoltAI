@@ -7,6 +7,7 @@ from app.api.routes_sites import router as sites_router
 from app.api.routes_utility_accounts import router as utility_accounts_router
 from app.api.routes_meters import router as meters_router
 from app.api.routes_ingestion import router as ingestion_router
+from app.api.routes_tariffs import router as tariffs_router
 
 
 def create_app() -> FastAPI:
@@ -19,6 +20,7 @@ def create_app() -> FastAPI:
     application.include_router(utility_accounts_router)
     application.include_router(meters_router)
     application.include_router(ingestion_router)
+    application.include_router(tariffs_router)
     return application
 
 

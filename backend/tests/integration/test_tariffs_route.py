@@ -1,0 +1,53 @@
+import uuid
+import pytest
+from httpx import ASGITransport, AsyncClient
+from fakeredis.aioredis import FakeRedis
+from sqlalchemy import select
+from app.main import app
+from app.auth import dependencies
+from app.auth.session import SessionStore
+from app.auth.cookies import sign_session_id, COOKIE_NAME
+from app.db import AsyncSessionLocal
+from app.seed import seed_all, DEMO_USER_EMAIL
+from app.models.user import User
+from app.models.membership import Membership
+
+
+async def _admin_cookie(monkeypatch):
+    async with AsyncSessionLocal() as session:
+        await seed_all(session)
+        await session.commit()
+        admin = (await session.execute(select(User).where(User.email == DEMO_USER_EMAIL))).scalar_one()
+        membership = (await session.execute(
+            select(Membership).where(Membership.user_id == admin.id))).scalar_one()
+    fake = FakeRedis()
+    monkeypatch.setattr(dependencies, "get_redis", lambda: fake)
+    store = SessionStore(fake)
+    session_id = await store.create(
+        {"user_id": str(admin.id), "organization_id": str(membership.organization_id)})
+    return sign_session_id(session_id), str(membership.organization_id)
+
+
+@pytest.mark.asyncio
+async def test_post_and_get_tariffs_scoped_to_session_org(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        site = (await client.post("/sites", json={"name": f"Tariff Site {uuid.uuid4()}",
+                                                    "area_m2": 100}, cookies={COOKIE_NAME: cookie})).json()
+        ua = (await client.post("/utility-accounts", json={
+            "site_id": site["id"], "utility_provider_name": "Concessionaria Z",
+            "account_number": f"ACC-{uuid.uuid4()}"}, cookies={COOKIE_NAME: cookie})).json()
+
+        resp = await client.post("/tariffs", json={
+            "utility_account_id": ua["id"], "modality": "convencional",
+            "effective_from": "2026-01-01", "rates": {"te": 0.75, "tusd": 0.35},
+        }, cookies={COOKIE_NAME: cookie})
+        assert resp.status_code == 201
+        body = resp.json()
+        assert body["utility_account_id"] == ua["id"]
+        assert body["organization_id"] == org_id
+
+        list_resp = await client.get(f"/tariffs?utility_account_id={ua['id']}",
+                                      cookies={COOKIE_NAME: cookie})
+    assert list_resp.status_code == 200
+    assert any(t["id"] == body["id"] for t in list_resp.json())
