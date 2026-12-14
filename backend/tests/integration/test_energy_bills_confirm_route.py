@@ -63,3 +63,34 @@ async def test_confirm_energy_bill_succeeds_when_all_fields_meet_threshold(monke
     assert body["status"] == "audited"
     assert body["confirmed_by_user_id"] == admin_id
     assert body["confirmed_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_confirm_energy_bill_rejects_low_confidence_fields(monkeypatch):
+    from app import storage as storage_module
+    storage_module._reset_file_storage_for_tests()
+    cookie, _ = await _admin_cookie(monkeypatch)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        site = (await client.post("/sites", json={"name": f"Confirm Site 2 {uuid.uuid4()}",
+                                                    "area_m2": 1}, cookies={COOKIE_NAME: cookie})).json()
+        ua = (await client.post("/utility-accounts", json={
+            "site_id": site["id"], "utility_provider_name": "P", "account_number": str(uuid.uuid4())},
+            cookies={COOKIE_NAME: cookie})).json()
+        # No tariff registered: tariff_id confidence will be 0.0 -> blocks confirm.
+        csv_content = (
+            b"reference_month,issue_date,due_date,total_amount,total_consumption,unit,"
+            b"declared_tariff_modality,line_description,line_category,line_quantity,line_unit,"
+            b"line_unit_price,line_amount\n"
+            b"2026-01-01,2026-01-10,,100,10,kWh,convencional,Consumo,energy,10,kWh,10,100\n"
+        )
+        imported = (await client.post(
+            "/energy-bills/import", data={"utility_account_id": ua["id"]},
+            files={"file": ("bill.csv", csv_content, "text/csv")}, cookies={COOKIE_NAME: cookie},
+        )).json()
+        assert imported["status"] == "under_review"
+        bill_id = imported["energy_bill_id"]
+
+        resp = await client.post(f"/energy-bills/{bill_id}/confirm", cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 409
+    assert "tariff_id" in resp.json()["detail"]
