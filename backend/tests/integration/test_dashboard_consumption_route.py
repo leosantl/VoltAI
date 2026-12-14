@@ -103,3 +103,20 @@ async def test_consumption_dashboard_shows_a_gap_for_a_month_with_no_audited_bil
     assert gap["period"] == "2026-02"
     assert gap["consumption_kwh"] is None
     assert gap["has_data"] is False
+
+
+@pytest.mark.asyncio
+async def test_consumption_dashboard_is_empty_for_a_site_with_no_meters(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    site_id = None
+    async for session in tenant_scoped_session(org_id):
+        site_id = (await session.execute(text(
+            "INSERT INTO sites (organization_id, name, area_m2) VALUES (:o, 'No Meter Site', 10) "
+            "RETURNING id"), {"o": org_id})).scalar()
+        await session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(f"/dashboard/consumption?site_id={site_id}", cookies={COOKIE_NAME: cookie})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body == {"site_id": str(site_id), "is_empty": True, "current_period": [], "previous_period": []}
