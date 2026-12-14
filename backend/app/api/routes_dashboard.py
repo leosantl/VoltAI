@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.analytics.kpi import cost_per_kwh, kwh_per_m2, kwh_per_occupant
 from app.analytics.period_series import PeriodPoint, build_period_series, shift_period_back
+from app.analytics.ranking import SiteMetric, rank_sites_by_cost
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
 from app.models.energy_bill import EnergyBill
@@ -274,3 +275,44 @@ async def get_portfolio_dashboard(
         for region_id, site_rows in buckets.items()
     ]
     return {"is_empty": False, "regions": region_payload}
+
+
+@router.get("/dashboard/executive")
+async def get_executive_dashboard(
+    start: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    session: dict = Depends(require_permission("dashboard.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    sites = (await db.execute(select(Site).where(Site.organization_id == organization_id))).scalars().all()
+    if not sites:
+        return {"is_empty": True, "ranking": [], "total_cost_amount": None, "total_consumption_kwh": None}
+
+    window_start, window_end = _resolve_window(start, end)
+    metrics: list[SiteMetric] = []
+    for site in sites:
+        total_consumption, total_cost = await _site_totals(db, organization_id, site.id, window_start, window_end)
+        if total_consumption is not None and total_cost is not None:
+            metrics.append(SiteMetric(site_id=str(site.id), site_name=site.name,
+                                       total_cost_amount=total_cost, total_consumption_kwh=total_consumption))
+
+    if not metrics:
+        return {"is_empty": True, "ranking": [], "total_cost_amount": None, "total_consumption_kwh": None}
+
+    ranked = rank_sites_by_cost(metrics)
+    total_cost_amount = sum((m.total_cost_amount for m in metrics), Decimal("0"))
+    total_consumption_kwh = sum((m.total_consumption_kwh for m in metrics), Decimal("0"))
+
+    return {
+        "is_empty": False,
+        "ranking": [
+            {"rank": r.rank, "site_id": r.site_id, "site_name": r.site_name,
+             "total_cost_amount": str(r.total_cost_amount),
+             "total_consumption_kwh": str(r.total_consumption_kwh),
+             "cost_per_kwh": str(r.cost_per_kwh) if r.cost_per_kwh is not None else None}
+            for r in ranked
+        ],
+        "total_cost_amount": str(total_cost_amount),
+        "total_consumption_kwh": str(total_consumption_kwh),
+    }
