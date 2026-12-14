@@ -142,3 +142,17 @@ async def import_energy_bill(
 
     return {"id": str(batch.id), "status": bill.status, "energy_bill_id": str(bill.id),
             "bill": _bill_to_dict(bill, line_items)}
+
+
+@router.get("/energy-bills")
+async def list_energy_bills(
+    status: str | None = None,
+    session: dict = Depends(require_permission("bills.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    query = select(EnergyBill).where(EnergyBill.organization_id == organization_id)
+    if status is not None:
+        query = query.where(EnergyBill.status == status)
+    rows = (await db.execute(query)).scalars().all()
+    return [_bill_to_dict(b, []) for b in rows]
