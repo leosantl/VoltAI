@@ -84,3 +84,22 @@ async def test_consumption_dashboard_returns_real_values_for_every_month_with_an
     assert all(p["has_data"] for p in body["current_period"])
     assert Decimal(body["current_period"][0]["consumption_kwh"]) == Decimal("500")
     assert [p["period"] for p in body["previous_period"]] == ["2025-10", "2025-11", "2025-12"]
+
+
+@pytest.mark.asyncio
+async def test_consumption_dashboard_shows_a_gap_for_a_month_with_no_audited_bill(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    suffix = uuid.uuid4()
+    # No bill for 2026-02 — must appear as a gap, never as 0 or an interpolated value.
+    site_id = await _seed_site_with_audited_bills(org_id, suffix, ["2026-01-01", "2026-03-01"])
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(
+            f"/dashboard/consumption?site_id={site_id}&start=2026-01-01&end=2026-03-01",
+            cookies={COOKIE_NAME: cookie},
+        )
+    body = resp.json()
+    gap = body["current_period"][1]
+    assert gap["period"] == "2026-02"
+    assert gap["consumption_kwh"] is None
+    assert gap["has_data"] is False
