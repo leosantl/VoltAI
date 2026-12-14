@@ -35,3 +35,13 @@ def test_kwh_per_occupant_returns_none_when_occupancy_is_unknown():
     from app.analytics.kpi import kwh_per_occupant
     assert kwh_per_occupant(Decimal("1000.000"), None) is None
     assert kwh_per_occupant(Decimal("1000.000"), {}) is None
+
+
+def test_cost_per_kwh_divides_total_cost_by_total_consumption():
+    from app.analytics.kpi import cost_per_kwh
+    assert cost_per_kwh(Decimal("1500.00"), Decimal("1000.000")) == Decimal("1.5000")
+
+
+def test_cost_per_kwh_returns_none_for_zero_consumption():
+    from app.analytics.kpi import cost_per_kwh
+    assert cost_per_kwh(Decimal("100.00"), Decimal("0")) is None

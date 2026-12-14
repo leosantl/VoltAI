@@ -38,3 +38,12 @@ def kwh_per_occupant(total_consumption_kwh: Decimal, occupancy_profile: dict | N
     if occupants is None:
         return None
     return (total_consumption_kwh / occupants).quantize(_AREA_SCALE, rounding=ROUND_HALF_UP)
+
+
+def cost_per_kwh(total_cost_amount: Decimal, total_consumption_kwh: Decimal) -> Decimal | None:
+    """Custo por kWh = valor total do periodo (R$) / consumo total do periodo (kWh) — the "analise
+    de custo por site" indicator M1-5 asks for. Returns None for zero consumption rather than
+    raising or returning an infinite/garbage value."""
+    if total_consumption_kwh == 0:
+        return None
+    return (total_cost_amount / total_consumption_kwh).quantize(_COST_SCALE, rounding=ROUND_HALF_UP)
