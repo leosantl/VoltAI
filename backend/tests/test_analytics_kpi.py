@@ -24,3 +24,14 @@ def test_occupant_count_from_profile_returns_none_when_missing_or_invalid():
     assert occupant_count_from_profile({}) is None
     assert occupant_count_from_profile({"occupant_count": 0}) is None
     assert occupant_count_from_profile({"occupant_count": -5}) is None
+
+
+def test_kwh_per_occupant_divides_total_consumption_by_occupant_count():
+    from app.analytics.kpi import kwh_per_occupant
+    assert kwh_per_occupant(Decimal("1000.000"), {"occupant_count": 40}) == Decimal("25.00")
+
+
+def test_kwh_per_occupant_returns_none_when_occupancy_is_unknown():
+    from app.analytics.kpi import kwh_per_occupant
+    assert kwh_per_occupant(Decimal("1000.000"), None) is None
+    assert kwh_per_occupant(Decimal("1000.000"), {}) is None

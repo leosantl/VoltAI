@@ -28,3 +28,13 @@ def occupant_count_from_profile(occupancy_profile: dict | None) -> int | None:
     if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
         return None
     return count
+
+
+def kwh_per_occupant(total_consumption_kwh: Decimal, occupancy_profile: dict | None) -> Decimal | None:
+    """kWh/ocupante = consumo total do periodo (kWh) / nro de ocupantes extraido de
+    sites.occupancy_profile. Returns None (never a guessed or zero value) when the occupant
+    count is not available for this site."""
+    occupants = occupant_count_from_profile(occupancy_profile)
+    if occupants is None:
+        return None
+    return (total_consumption_kwh / occupants).quantize(_AREA_SCALE, rounding=ROUND_HALF_UP)
