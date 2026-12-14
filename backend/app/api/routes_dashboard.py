@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
@@ -9,6 +9,7 @@ from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
 from app.models.energy_bill import EnergyBill
 from app.models.meter import Meter
+from app.models.meter_reading import MeterReading
 from app.models.site import Site
 from app.models.utility_account import UtilityAccount
 
@@ -114,3 +115,61 @@ async def get_consumption_dashboard(
         "current_period": _points_to_dicts(build_period_series(current_values, window_start, window_end)),
         "previous_period": _points_to_dicts(build_period_series(previous_values, previous_start, previous_end)),
     }
+
+
+async def _reading_sum_by_month(
+    db: AsyncSession, organization_id: uuid.UUID, meter_id: uuid.UUID, start: date, end: date,
+) -> dict[str, Decimal]:
+    start_dt = datetime(start.year, start.month, start.day, tzinfo=timezone.utc)
+    end_exclusive = _month_end_exclusive(end)
+    end_dt = datetime(end_exclusive.year, end_exclusive.month, end_exclusive.day, tzinfo=timezone.utc)
+    # NOTE: same fix as `_audited_consumption_by_month` above — build `func.to_char(...)` once and
+    # reuse the same expression object in both SELECT and GROUP BY, or Postgres raises a
+    # GroupingError because two textually-identical-but-separately-built calls bind as two
+    # distinct expressions.
+    month_label = func.to_char(MeterReading.ts, "YYYY-MM")
+    rows = (await db.execute(
+        select(month_label, func.sum(MeterReading.value))
+        .where(
+            MeterReading.meter_id == meter_id,
+            MeterReading.organization_id == organization_id,
+            MeterReading.ts >= start_dt,
+            MeterReading.ts < end_dt,
+        )
+        .group_by(month_label)
+    )).all()
+    return {label: total for label, total in rows}
+
+
+@router.get("/dashboard/consumption/equipment")
+async def get_equipment_consumption_dashboard(
+    site_id: uuid.UUID,
+    start: date | None = Query(default=None),
+    end: date | None = Query(default=None),
+    session: dict = Depends(require_permission("dashboard.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    await _get_site_or_404(db, organization_id, site_id)
+
+    equipment_meters = (await db.execute(
+        select(Meter).where(Meter.site_id == site_id, Meter.meter_type == "equipment")
+    )).scalars().all()
+    if not equipment_meters:
+        return {"site_id": str(site_id), "is_empty": True, "equipment": []}
+
+    window_start, window_end = _resolve_window(start, end)
+    previous_start, previous_end = shift_period_back(window_start, window_end)
+
+    equipment_payload = []
+    for meter in equipment_meters:
+        current_values = await _reading_sum_by_month(db, organization_id, meter.id, window_start, window_end)
+        previous_values = await _reading_sum_by_month(db, organization_id, meter.id, previous_start, previous_end)
+        equipment_payload.append({
+            "meter_id": str(meter.id),
+            "serial_number": meter.serial_number,
+            "current_period": _points_to_dicts(build_period_series(current_values, window_start, window_end)),
+            "previous_period": _points_to_dicts(build_period_series(previous_values, previous_start, previous_end)),
+        })
+
+    return {"site_id": str(site_id), "is_empty": False, "equipment": equipment_payload}
