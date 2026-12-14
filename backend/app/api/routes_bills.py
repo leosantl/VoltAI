@@ -311,3 +311,30 @@ async def get_energy_bill_comparison(
             for p in result.previous_bills
         ],
     }
+
+
+from app.models.audit_log import AuditLog
+
+
+@router.get("/energy-bills/{bill_id}/audit-history")
+async def get_energy_bill_audit_history(
+    bill_id: uuid.UUID,
+    session: dict = Depends(require_permission("bills.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    bill = (await db.execute(
+        select(EnergyBill).where(EnergyBill.id == bill_id, EnergyBill.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if bill is None:
+        raise HTTPException(status_code=404, detail="energy bill not found")
+
+    rows = (await db.execute(
+        select(AuditLog).where(AuditLog.entity_type == "energy_bills", AuditLog.entity_id == bill_id)
+        .order_by(AuditLog.created_at.asc())
+    )).scalars().all()
+    return [
+        {"id": str(r.id), "action": r.action, "user_id": str(r.user_id) if r.user_id else None,
+         "before": r.before, "after": r.after, "created_at": r.created_at.isoformat()}
+        for r in rows
+    ]
