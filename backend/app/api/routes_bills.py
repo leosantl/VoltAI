@@ -155,4 +155,26 @@ async def list_energy_bills(
     if status is not None:
         query = query.where(EnergyBill.status == status)
     rows = (await db.execute(query)).scalars().all()
-    return [_bill_to_dict(b, []) for b in rows]
+    return [_bill_to_dict(b, await _load_line_items(db, b.id)) for b in rows]
+
+
+async def _load_line_items(db: AsyncSession, bill_id: uuid.UUID) -> list[BillLineItem]:
+    return (await db.execute(
+        select(BillLineItem).where(BillLineItem.energy_bill_id == bill_id)
+    )).scalars().all()
+
+
+@router.get("/energy-bills/{bill_id}")
+async def get_energy_bill(
+    bill_id: uuid.UUID,
+    session: dict = Depends(require_permission("bills.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    bill = (await db.execute(
+        select(EnergyBill).where(EnergyBill.id == bill_id, EnergyBill.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if bill is None:
+        raise HTTPException(status_code=404, detail="energy bill not found")
+    line_items = await _load_line_items(db, bill.id)
+    return _bill_to_dict(bill, line_items)
