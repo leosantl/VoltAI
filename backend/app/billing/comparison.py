@@ -42,6 +42,20 @@ def compare_bill(bill, line_items, effective_tariff, authorized_demand_kw, previ
             ),
         ))
 
+    if authorized_demand_kw is not None:
+        demand_items = [li for li in line_items if li.category == "demand"]
+        has_penalty = any(li.category == "penalty" for li in line_items)
+        for demand_item in demand_items:
+            if demand_item.quantity > authorized_demand_kw and not has_penalty:
+                inconsistencies.append(Inconsistency(
+                    rule="demand_exceeded_without_penalty",
+                    message=(
+                        f"Demanda registrada ({demand_item.quantity} kW) excede a demanda "
+                        f"contratada ({authorized_demand_kw} kW) sem nenhuma linha de multa "
+                        "(penalty) cobrada."
+                    ),
+                ))
+
     previous_summaries = [
         PreviousBillSummary(
             id=str(prev.id), reference_month=prev.reference_month.isoformat(),
