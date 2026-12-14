@@ -102,3 +102,21 @@ async def test_kpis_route_is_empty_when_the_site_has_a_meter_but_no_audited_bill
     assert body["is_empty"] is True
     assert body["total_consumption_kwh"] is None
     assert body["kwh_per_m2"] is None
+
+
+@pytest.mark.asyncio
+async def test_kpis_route_kwh_per_occupant_is_null_without_an_occupancy_profile(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    suffix = uuid.uuid4()
+    site_id = await _seed_kpi_site(org_id, suffix, area_m2="100.00", occupancy_profile_sql="NULL",
+                                    with_bill=True)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(
+            f"/dashboard/kpis?site_id={site_id}&start=2026-01-01&end=2026-01-01",
+            cookies={COOKIE_NAME: cookie},
+        )
+    body = resp.json()
+    assert body["is_empty"] is False
+    assert body["kwh_per_occupant"] is None
+    assert body["kwh_per_m2"] is not None  # area_m2 is always known, unlike occupancy
