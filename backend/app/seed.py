@@ -27,6 +27,8 @@ PERMISSION_CATALOG = [
     ("dashboard.read", "View consumption dashboards, portfolio drill-down and executive KPIs"),
     ("anomalies.read", "View detected anomalies (central de anomalias + detalhamento)"),
     ("anomalies.resolve", "Mark an anomaly as investigating or resolved (with a cause note)"),
+    ("forecasts.read", "View consumption/cost/demand forecasts and scenario simulations"),
+    ("forecasts.simulate", "Run a what-if scenario simulation against a site's base forecast"),
 ]
 
 SYSTEM_ROLES = {
@@ -34,18 +36,20 @@ SYSTEM_ROLES = {
                   "sites.write", "sites.read", "meters.write", "meters.read",
                   "readings.write", "readings.read",
                   "bills.write", "bills.read", "bills.audit", "tariffs.write", "tariffs.read",
-                  "dashboard.read", "anomalies.read", "anomalies.resolve"],
+                  "dashboard.read", "anomalies.read", "anomalies.resolve",
+                  "forecasts.read", "forecasts.simulate"],
     "facility_manager": ["users.view", "sites.write", "sites.read",
                           "meters.write", "meters.read",
                           "readings.write", "readings.read",
                           "bills.write", "bills.read", "tariffs.read",
-                          "dashboard.read", "anomalies.read", "anomalies.resolve"],
+                          "dashboard.read", "anomalies.read", "anomalies.resolve",
+                          "forecasts.read", "forecasts.simulate"],
     "auditor": ["users.view", "sites.read", "meters.read", "readings.read",
                 "bills.write", "bills.read", "bills.audit", "tariffs.read",
-                "dashboard.read", "anomalies.read"],
+                "dashboard.read", "anomalies.read", "forecasts.read"],
     "executive_viewer": ["sites.read", "meters.read", "readings.read",
                           "bills.read", "tariffs.read",
-                          "dashboard.read", "anomalies.read"],
+                          "dashboard.read", "anomalies.read", "forecasts.read"],
 }
 
 
