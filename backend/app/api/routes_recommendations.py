@@ -1,0 +1,94 @@
+import uuid
+from decimal import Decimal
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, field_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.analytics.efficiency_scoring import compute_priority_score
+from app.auth.dependencies import require_permission
+from app.db import get_db_for_session
+from app.models.anomaly import Anomaly
+from app.models.recommendation import Recommendation
+from app.models.site import Site
+
+router = APIRouter(tags=["recommendations"])
+
+
+def _recommendation_to_dict(r: Recommendation) -> dict:
+    return {
+        "id": str(r.id), "organization_id": str(r.organization_id), "site_id": str(r.site_id),
+        "anomaly_id": str(r.anomaly_id) if r.anomaly_id else None,
+        "title": r.title, "description": r.description,
+        "estimated_savings_amount": str(r.estimated_savings_amount),
+        "estimated_savings_kwh": (
+            str(r.estimated_savings_kwh) if r.estimated_savings_kwh is not None else None
+        ),
+        "confidence": str(r.confidence), "priority_score": str(r.priority_score),
+        "status": r.status,
+        "owner_user_id": str(r.owner_user_id) if r.owner_user_id else None,
+    }
+
+
+class CreateRecommendationRequest(BaseModel):
+    title: str
+    description: str | None = None
+    estimated_savings_amount: Decimal
+    estimated_savings_kwh: Decimal | None = None
+    confidence: Decimal
+    ease_of_implementation: str
+
+    @field_validator("title")
+    @classmethod
+    def title_must_not_be_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("title must not be blank")
+        return v
+
+    @field_validator("estimated_savings_amount")
+    @classmethod
+    def savings_amount_must_be_non_negative(cls, v: Decimal) -> Decimal:
+        if v < 0:
+            raise ValueError("estimated_savings_amount must not be negative")
+        return v
+
+    @field_validator("confidence")
+    @classmethod
+    def confidence_must_be_in_range(cls, v: Decimal) -> Decimal:
+        if not (Decimal("0") <= v <= Decimal("1")):
+            raise ValueError("confidence must be between 0 and 1")
+        return v
+
+    @field_validator("ease_of_implementation")
+    @classmethod
+    def ease_must_be_known(cls, v: str) -> str:
+        if v not in ("easy", "medium", "hard"):
+            raise ValueError("ease_of_implementation must be 'easy', 'medium' or 'hard'")
+        return v
+
+
+@router.post("/anomalies/{anomaly_id}/recommendations", status_code=status.HTTP_201_CREATED)
+async def create_recommendation_from_anomaly(
+    anomaly_id: uuid.UUID,
+    payload: CreateRecommendationRequest,
+    session: dict = Depends(require_permission("recommendations.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    anomaly = (await db.execute(
+        select(Anomaly).where(Anomaly.id == anomaly_id, Anomaly.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if anomaly is None:
+        raise HTTPException(status_code=404, detail="anomaly not found")
+
+    priority_score = compute_priority_score(
+        payload.estimated_savings_amount, payload.confidence, payload.ease_of_implementation)
+    recommendation = Recommendation(
+        organization_id=organization_id, site_id=anomaly.site_id, anomaly_id=anomaly.id,
+        title=payload.title, description=payload.description,
+        estimated_savings_amount=payload.estimated_savings_amount,
+        estimated_savings_kwh=payload.estimated_savings_kwh, confidence=payload.confidence,
+        priority_score=priority_score, status="proposed",
+    )
+    db.add(recommendation)
+    await db.commit()
+    return _recommendation_to_dict(recommendation)
