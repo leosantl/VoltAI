@@ -55,10 +55,15 @@ def _jsonable(value):
     own, for every audited model (every model here has `created_at`/
     `updated_at` timestamp columns). `Numeric` columns (e.g. `Site.area_m2`)
     are loaded back from Postgres as `decimal.Decimal`, which the JSON
-    encoder also rejects, so it is coerced the same way.
+    encoder also rejects, so it is coerced the same way. Array columns
+    (e.g. `Anomaly.data_source_ids`, `ARRAY(UUID(...))`) are loaded back as
+    plain Python lists whose *elements* are still these same unserializable
+    types, so each element is coerced recursively too.
     """
     if isinstance(value, (uuid.UUID, datetime.date, datetime.time, decimal.Decimal)):
         return str(value)
+    if isinstance(value, list):
+        return [_jsonable(item) for item in value]
     return value
 
 
