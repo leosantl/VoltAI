@@ -51,3 +51,50 @@ async def test_list_action_plans_exposes_has_intervention_comparison_flag(monkey
 
     by_id = {p["id"]: p for p in resp.json()["action_plans"]}
     assert by_id[completed_id]["has_intervention_comparison"] is True
+
+
+import uuid
+from fakeredis.aioredis import FakeRedis
+from sqlalchemy import select as sa_select
+from app.auth import dependencies
+from app.auth.session import SessionStore
+from app.auth.cookies import sign_session_id
+from app.db import AsyncSessionLocal
+from app.models.organization import Organization
+from app.models.role import Role
+from app.models.permission import Permission
+from app.models.role_permission import RolePermission
+from app.models.membership import Membership
+
+
+@pytest.mark.asyncio
+async def test_list_action_plans_is_empty_for_a_fresh_organization(monkeypatch):
+    suffix = uuid.uuid4()
+    async with AsyncSessionLocal() as session:
+        org = Organization(name=f"Plan Empty Org {suffix}")
+        session.add(org)
+        await session.flush()
+        role = Role(organization_id=org.id, name="plan_empty_role", is_system_role=False)
+        session.add(role)
+        await session.flush()
+        perm = (await session.execute(
+            sa_select(Permission).where(Permission.code == "action_plans.read"))).scalar_one()
+        session.add(RolePermission(role_id=role.id, permission_id=perm.id))
+        user = User(email=f"plan-empty-{suffix}@test.local")
+        session.add(user)
+        await session.flush()
+        session.add(Membership(organization_id=org.id, user_id=user.id, role_id=role.id,
+                                status="active"))
+        await session.commit()
+        org_id, user_id = str(org.id), str(user.id)
+
+    fake = FakeRedis()
+    monkeypatch.setattr(dependencies, "get_redis", lambda: fake)
+    store = SessionStore(fake)
+    session_id = await store.create({"user_id": user_id, "organization_id": org_id})
+    cookie = sign_session_id(session_id)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/action-plans", cookies={COOKIE_NAME: cookie})
+
+    assert resp.json() == {"is_empty": True, "action_plans": []}
