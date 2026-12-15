@@ -88,3 +88,22 @@ async def create_action_plan(
     recommendation.status = "in_progress"
     await db.commit()
     return _action_plan_to_dict(plan)
+
+
+@router.get("/action-plans")
+async def list_action_plans(
+    status_filter: str | None = Query(default=None, alias="status"),
+    recommendation_id: uuid.UUID | None = None,
+    session: dict = Depends(require_permission("action_plans.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    query = select(ActionPlan).where(ActionPlan.organization_id == organization_id)
+    if status_filter is not None:
+        query = query.where(ActionPlan.status == status_filter)
+    if recommendation_id is not None:
+        query = query.where(ActionPlan.recommendation_id == recommendation_id)
+    rows = (await db.execute(query.order_by(ActionPlan.due_date))).scalars().all()
+    if not rows:
+        return {"is_empty": True, "action_plans": []}
+    return {"is_empty": False, "action_plans": [_action_plan_to_dict(p) for p in rows]}
