@@ -104,14 +104,53 @@ describe("AnomalyDetail — resolve action", () => {
   });
 });
 
-describe("AnomalyDetail — recommendation stub (Fase 8 scope boundary)", () => {
-  it("renders a permanently disabled 'criar recomendação' button with no API call wired to it", async () => {
-    vi.spyOn(anomaliesApi, "getAnomaly").mockResolvedValue(mockAnomaly());
-    render(<AnomalyDetail anomalyId="a1" />);
-    await waitFor(() => expect(screen.getByText("open")).toBeInTheDocument());
+import * as recommendationsApi from "../lib/recommendations";
 
+describe("AnomalyDetail — criar recomendação (Fase 8)", () => {
+  const ANOMALY = {
+    id: "a1", organization_id: "o1", site_id: "s1", meter_id: null,
+    detected_at: "2026-01-10T00:00:00Z", period_start: "2026-01-10", period_end: "2026-01-10",
+    anomaly_type: "spike", severity: "high", estimated_impact_amount: "165.00",
+    confidence: "0.75", methodology_version: "spike.v1",
+    assumptions: { notes: [], expected_value: "100", actual_value: "250",
+                   deviation_pct: "150.00", chart_points: [] },
+    data_source_ids: [], status: "open", explanation_text: "Pico de consumo...",
+  };
+
+  it("the stub button is no longer disabled and has no 'em breve' text", async () => {
+    vi.spyOn(anomaliesApi, "getAnomaly").mockResolvedValue(ANOMALY);
+    render(<AnomalyDetail anomalyId="a1" />);
+    await waitFor(() => expect(screen.getByText(/anomalia — spike/i)).toBeInTheDocument());
     const button = screen.getByRole("button", { name: /criar recomendação/i });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute("title", expect.stringMatching(/fase 8/i));
+    expect(button).not.toBeDisabled();
+    expect(button.textContent).not.toMatch(/em breve/i);
+  });
+
+  it("submitting the create-recommendation form calls the real API end to end", async () => {
+    vi.spyOn(anomaliesApi, "getAnomaly").mockResolvedValue(ANOMALY);
+    const createSpy = vi.spyOn(recommendationsApi, "createRecommendationFromAnomaly")
+      .mockResolvedValue({
+        id: "r1", organization_id: "o1", site_id: "s1", anomaly_id: "a1", title: "Reparar",
+        description: null, estimated_savings_amount: "165.00", estimated_savings_kwh: null,
+        confidence: "0.75", priority_score: "9.900", status: "proposed", owner_user_id: null,
+      });
+
+    render(<AnomalyDetail anomalyId="a1" />);
+    await waitFor(() => expect(screen.getByText(/anomalia — spike/i)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /criar recomendação/i }));
+    fireEvent.change(screen.getByLabelText(/título da recomendação/i), {
+      target: { value: "Reparar" },
+    });
+    fireEvent.change(screen.getByLabelText(/economia estimada/i), {
+      target: { value: "165.00" },
+    });
+    fireEvent.change(screen.getByLabelText(/facilidade/i), { target: { value: "easy" } });
+    fireEvent.click(screen.getByRole("button", { name: /salvar recomendação/i }));
+
+    await waitFor(() => expect(createSpy).toHaveBeenCalledWith("a1", expect.objectContaining({
+      title: "Reparar", estimated_savings_amount: "165.00", ease_of_implementation: "easy",
+    })));
+    expect(await screen.findByText(/recomendação criada/i)).toBeInTheDocument();
   });
 });
