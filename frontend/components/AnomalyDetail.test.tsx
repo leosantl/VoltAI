@@ -51,3 +51,22 @@ describe("AnomalyDetail", () => {
     expect(await screen.findByText(/não pôde ser estimado/i)).toBeInTheDocument();
   });
 });
+
+import { fireEvent } from "@testing-library/react";
+
+describe("AnomalyDetail — investigate action", () => {
+  it("marks the anomaly as investigating and re-renders its new status", async () => {
+    vi.spyOn(anomaliesApi, "getAnomaly").mockResolvedValue(mockAnomaly({ status: "open" }));
+    const investigateSpy = vi.spyOn(anomaliesApi, "investigateAnomaly").mockResolvedValue(
+      mockAnomaly({ status: "investigating" })
+    );
+
+    render(<AnomalyDetail anomalyId="a1" />);
+    await waitFor(() => expect(screen.getByText("open")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Marcar como investigando" }));
+
+    await waitFor(() => expect(investigateSpy).toHaveBeenCalledWith("a1"));
+    expect(await screen.findByText("investigating")).toBeInTheDocument();
+  });
+});

@@ -1,7 +1,7 @@
 // frontend/components/AnomalyDetail.tsx
 "use client";
 import { useEffect, useState } from "react";
-import { getAnomaly, Anomaly } from "../lib/anomalies";
+import { getAnomaly, investigateAnomaly, Anomaly } from "../lib/anomalies";
 
 export function AnomalyDetail({ anomalyId }: { anomalyId: string }) {
   const [anomaly, setAnomaly] = useState<Anomaly | null>(null);
@@ -9,6 +9,11 @@ export function AnomalyDetail({ anomalyId }: { anomalyId: string }) {
   useEffect(() => {
     getAnomaly(anomalyId).then(setAnomaly);
   }, [anomalyId]);
+
+  async function handleInvestigate() {
+    const updated = await investigateAnomaly(anomalyId);
+    setAnomaly(updated);
+  }
 
   if (!anomaly) return <p>Carregando...</p>;
 
@@ -46,6 +51,8 @@ export function AnomalyDetail({ anomalyId }: { anomalyId: string }) {
       <ul>
         {anomaly.data_source_ids.map((id) => <li key={id}>{id}</li>)}
       </ul>
+
+      <button type="button" onClick={handleInvestigate}>Marcar como investigando</button>
     </div>
   );
 }
