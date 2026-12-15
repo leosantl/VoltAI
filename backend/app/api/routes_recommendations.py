@@ -145,3 +145,26 @@ async def list_recommendations(
     if not rows:
         return {"is_empty": True, "recommendations": []}
     return {"is_empty": False, "recommendations": [_recommendation_to_dict(r) for r in rows]}
+
+
+async def _get_recommendation_or_404(
+    db: AsyncSession, organization_id: uuid.UUID, recommendation_id: uuid.UUID,
+) -> Recommendation:
+    recommendation = (await db.execute(
+        select(Recommendation).where(
+            Recommendation.id == recommendation_id, Recommendation.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if recommendation is None:
+        raise HTTPException(status_code=404, detail="recommendation not found")
+    return recommendation
+
+
+@router.get("/recommendations/{recommendation_id}")
+async def get_recommendation(
+    recommendation_id: uuid.UUID,
+    session: dict = Depends(require_permission("recommendations.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    recommendation = await _get_recommendation_or_404(db, organization_id, recommendation_id)
+    return _recommendation_to_dict(recommendation)
