@@ -25,6 +25,8 @@ PERMISSION_CATALOG = [
     ("tariffs.write", "Create/update tariffs"),
     ("tariffs.read", "View tariffs"),
     ("dashboard.read", "View consumption dashboards, portfolio drill-down and executive KPIs"),
+    ("anomalies.read", "View detected anomalies (central de anomalias + detalhamento)"),
+    ("anomalies.resolve", "Mark an anomaly as investigating or resolved (with a cause note)"),
 ]
 
 SYSTEM_ROLES = {
@@ -32,18 +34,18 @@ SYSTEM_ROLES = {
                   "sites.write", "sites.read", "meters.write", "meters.read",
                   "readings.write", "readings.read",
                   "bills.write", "bills.read", "bills.audit", "tariffs.write", "tariffs.read",
-                  "dashboard.read"],
+                  "dashboard.read", "anomalies.read", "anomalies.resolve"],
     "facility_manager": ["users.view", "sites.write", "sites.read",
                           "meters.write", "meters.read",
                           "readings.write", "readings.read",
                           "bills.write", "bills.read", "tariffs.read",
-                          "dashboard.read"],
+                          "dashboard.read", "anomalies.read", "anomalies.resolve"],
     "auditor": ["users.view", "sites.read", "meters.read", "readings.read",
                 "bills.write", "bills.read", "bills.audit", "tariffs.read",
-                "dashboard.read"],
+                "dashboard.read", "anomalies.read"],
     "executive_viewer": ["sites.read", "meters.read", "readings.read",
                           "bills.read", "tariffs.read",
-                          "dashboard.read"],
+                          "dashboard.read", "anomalies.read"],
 }
 
 
