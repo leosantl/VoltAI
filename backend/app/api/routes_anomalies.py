@@ -58,3 +58,23 @@ async def get_anomaly(
     if anomaly is None:
         raise HTTPException(status_code=404, detail="anomaly not found")
     return _anomaly_to_dict(anomaly)
+
+
+@router.post("/anomalies/{anomaly_id}/investigate")
+async def investigate_anomaly(
+    anomaly_id: uuid.UUID,
+    session: dict = Depends(require_permission("anomalies.resolve")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    anomaly = (await db.execute(
+        select(Anomaly).where(Anomaly.id == anomaly_id, Anomaly.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if anomaly is None:
+        raise HTTPException(status_code=404, detail="anomaly not found")
+    if anomaly.status not in ("open", "investigating"):
+        raise HTTPException(status_code=409,
+                             detail=f"cannot investigate an anomaly in status {anomaly.status!r}")
+    anomaly.status = "investigating"
+    await db.commit()
+    return _anomaly_to_dict(anomaly)
