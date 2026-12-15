@@ -103,3 +103,15 @@ describe("AnomalyDetail — resolve action", () => {
     expect(await screen.findByText("resolved")).toBeInTheDocument();
   });
 });
+
+describe("AnomalyDetail — recommendation stub (Fase 8 scope boundary)", () => {
+  it("renders a permanently disabled 'criar recomendação' button with no API call wired to it", async () => {
+    vi.spyOn(anomaliesApi, "getAnomaly").mockResolvedValue(mockAnomaly());
+    render(<AnomalyDetail anomalyId="a1" />);
+    await waitFor(() => expect(screen.getByText("open")).toBeInTheDocument());
+
+    const button = screen.getByRole("button", { name: /criar recomendação/i });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", expect.stringMatching(/fase 8/i));
+  });
+});

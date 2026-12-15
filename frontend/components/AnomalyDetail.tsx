@@ -77,6 +77,10 @@ export function AnomalyDetail({ anomalyId }: { anomalyId: string }) {
         <button type="button" onClick={handleResolve}>Resolver</button>
         {resolveError && <p role="alert">{resolveError}</p>}
       </div>
+
+      <button type="button" disabled title="Disponível na Fase 8 — Gestão de eficiência (Módulo 5)">
+        Criar recomendação (em breve)
+      </button>
     </div>
   );
 }
