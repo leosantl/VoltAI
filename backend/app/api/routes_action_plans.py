@@ -1,14 +1,21 @@
 import uuid
 from datetime import date, datetime, timezone
+from decimal import Decimal
+from dateutil.relativedelta import relativedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.analytics.action_plan_lifecycle import is_legal_transition
+from app.analytics.intervention_comparison import compare_before_after
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
 from app.models.action_plan import ActionPlan
+from app.models.energy_bill import EnergyBill
 from app.models.recommendation import Recommendation
+from app.models.utility_account import UtilityAccount
+
+_COMPARISON_WINDOW_MONTHS = 3
 
 router = APIRouter(tags=["action_plans"])
 
@@ -107,3 +114,62 @@ async def list_action_plans(
     if not rows:
         return {"is_empty": True, "action_plans": []}
     return {"is_empty": False, "action_plans": [_action_plan_to_dict(p) for p in rows]}
+
+
+async def _audited_consumption_sum(
+    db: AsyncSession, organization_id: uuid.UUID, site_id: uuid.UUID,
+    start, end,
+) -> Decimal:
+    total = (await db.execute(
+        select(func.coalesce(func.sum(EnergyBill.total_consumption), Decimal("0")))
+        .join(UtilityAccount, UtilityAccount.id == EnergyBill.utility_account_id)
+        .where(
+            UtilityAccount.site_id == site_id, EnergyBill.organization_id == organization_id,
+            EnergyBill.status == "audited",
+            EnergyBill.reference_month >= start, EnergyBill.reference_month < end,
+        )
+    )).scalar_one()
+    return Decimal(total)
+
+
+async def _intervention_comparison_or_none(
+    db: AsyncSession, organization_id: uuid.UUID, plan: ActionPlan,
+) -> dict | None:
+    if plan.status != "completed" or plan.started_at is None or plan.completed_at is None:
+        return None
+    recommendation = (await db.execute(
+        select(Recommendation).where(Recommendation.id == plan.recommendation_id)
+    )).scalar_one()
+
+    baseline_end = plan.started_at.date().replace(day=1)
+    baseline_start = baseline_end - relativedelta(months=_COMPARISON_WINDOW_MONTHS)
+    post_start = plan.completed_at.date().replace(day=1)
+    post_end = post_start + relativedelta(months=_COMPARISON_WINDOW_MONTHS)
+
+    baseline_kwh = await _audited_consumption_sum(
+        db, organization_id, recommendation.site_id, baseline_start, baseline_end)
+    post_kwh = await _audited_consumption_sum(
+        db, organization_id, recommendation.site_id, post_start, post_end)
+    if baseline_kwh == 0 and post_kwh == 0:
+        return None
+
+    comparison = compare_before_after(baseline_kwh, post_kwh)
+    return {
+        "baseline_consumption_kwh": str(comparison.baseline_consumption_kwh),
+        "post_consumption_kwh": str(comparison.post_consumption_kwh),
+        "change_pct": str(comparison.change_pct) if comparison.change_pct is not None else None,
+        "label": comparison.label,
+    }
+
+
+@router.get("/action-plans/{action_plan_id}")
+async def get_action_plan(
+    action_plan_id: uuid.UUID,
+    session: dict = Depends(require_permission("action_plans.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    plan = await _get_action_plan_or_404(db, organization_id, action_plan_id)
+    body = _action_plan_to_dict(plan)
+    body["intervention_comparison"] = await _intervention_comparison_or_none(db, organization_id, plan)
+    return body
