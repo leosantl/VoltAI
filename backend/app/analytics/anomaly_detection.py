@@ -64,3 +64,50 @@ def _scaled_confidence(deviation_pct: Decimal, threshold_pct: Decimal) -> Decima
     magnitude = abs(deviation_pct)
     raw = (magnitude / threshold_pct) * Decimal("0.5")
     return min(Decimal("0.99"), raw).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+
+
+_BASELINE_WINDOW_DAYS = 7
+_SPIKE_THRESHOLD_PCT = Decimal("30")
+SPIKE_METHODOLOGY_VERSION = "spike.v1"
+
+
+def detect_spikes(site_id: str, meter_id: str, readings: list[ReadingPoint]) -> list[AnomalyCandidate]:
+    """M3-1 'picos de consumo': flags a calendar day whose total consumption exceeds the trailing
+    `_BASELINE_WINDOW_DAYS`-day mean by at least `_SPIKE_THRESHOLD_PCT`. Never flags — and never
+    invents a baseline for — a day with fewer than `_BASELINE_WINDOW_DAYS` days of prior history;
+    insufficient data means no opinion, not a guess (same discipline as
+    `period_series.py::build_period_series`)."""
+    daily = _daily_totals(readings)
+    ids_by_day = _ids_by_day(readings)
+    days = sorted(daily)
+    candidates: list[AnomalyCandidate] = []
+    for i, day in enumerate(days):
+        window = days[max(0, i - _BASELINE_WINDOW_DAYS):i]
+        if len(window) < _BASELINE_WINDOW_DAYS:
+            continue
+        baseline_mean = sum((daily[d] for d in window), Decimal("0")) / len(window)
+        if baseline_mean == 0:
+            continue
+        actual = daily[day]
+        deviation_pct = _percent_deviation(baseline_mean, actual)
+        if deviation_pct < _SPIKE_THRESHOLD_PCT:
+            continue
+        expected = baseline_mean.quantize(Decimal("0.001"))
+        data_source_ids = [rid for d in days[:i] for rid in ids_by_day[d]] + ids_by_day[day]
+        candidates.append(AnomalyCandidate(
+            anomaly_type="spike", site_id=site_id, meter_id=meter_id,
+            period_start=day, period_end=day,
+            expected_value=expected, actual_value=actual, deviation_pct=deviation_pct,
+            deviation_kwh=(actual - baseline_mean).quantize(Decimal("0.001")),
+            confidence=_scaled_confidence(deviation_pct, _SPIKE_THRESHOLD_PCT),
+            notes=[f"baseline = media dos {_BASELINE_WINDOW_DAYS} dias anteriores "
+                   f"({window[0].isoformat()} a {window[-1].isoformat()})"],
+            data_source_ids=data_source_ids,
+            chart_points=[
+                {"period": f"baseline ({window[0].isoformat()} a {window[-1].isoformat()})",
+                 "expected": str(expected), "actual": str(expected)},
+                {"period": day.isoformat(), "expected": str(expected), "actual": str(actual)},
+            ],
+            methodology_version=SPIKE_METHODOLOGY_VERSION,
+        ))
+    return candidates
