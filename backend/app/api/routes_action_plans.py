@@ -7,10 +7,15 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.analytics.action_plan_lifecycle import is_legal_transition
+from app.analytics.baseline_calculation import (
+    BASELINE_WINDOW_MONTHS, DEFAULT_BASELINE_METHOD, compute_baseline_consumption,
+)
 from app.analytics.intervention_comparison import compare_before_after
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
+from app.jobs.savings_verification import fetch_audited_bill_consumptions
 from app.models.action_plan import ActionPlan
+from app.models.baseline import Baseline
 from app.models.energy_bill import EnergyBill
 from app.models.recommendation import Recommendation
 from app.models.utility_account import UtilityAccount
@@ -42,6 +47,38 @@ async def _get_action_plan_or_404(
     if plan is None:
         raise HTTPException(status_code=404, detail="action plan not found")
     return plan
+
+
+def _baseline_to_dict(b: Baseline) -> dict:
+    return {
+        "id": str(b.id), "organization_id": str(b.organization_id), "site_id": str(b.site_id),
+        "action_plan_id": str(b.action_plan_id), "method": b.method,
+        "period_start": b.period_start.isoformat(), "period_end": b.period_end.isoformat(),
+        "baseline_consumption": str(b.baseline_consumption), "unit": b.unit,
+        "computed_at": b.computed_at.isoformat(), "created_at": b.created_at.isoformat(),
+    }
+
+
+async def _auto_create_baseline(
+    db: AsyncSession, organization_id: uuid.UUID, site_id: uuid.UUID, action_plan_id: uuid.UUID,
+) -> Baseline | None:
+    """Jornada 4 step 2: 'sistema registra baseline automaticamente a partir do histórico do
+    site' -- best-effort only (Assumption 6): a site with zero audited bills in the window gets
+    no baseline row at all here, and the plan's own creation still succeeds."""
+    period_end = date.today()
+    period_start = period_end - relativedelta(months=BASELINE_WINDOW_MONTHS)
+    bill_values = await fetch_audited_bill_consumptions(
+        db, organization_id, site_id, period_start, period_end)
+    baseline_consumption = compute_baseline_consumption(bill_values)
+    if baseline_consumption is None:
+        return None
+    baseline = Baseline(
+        organization_id=organization_id, site_id=site_id, action_plan_id=action_plan_id,
+        method=DEFAULT_BASELINE_METHOD, period_start=period_start, period_end=period_end,
+        baseline_consumption=baseline_consumption,
+    )
+    db.add(baseline)
+    return baseline
 
 
 class CreateActionPlanRequest(BaseModel):
@@ -93,8 +130,20 @@ async def create_action_plan(
     )
     db.add(plan)
     recommendation.status = "in_progress"
+    await db.flush()  # assigns plan.id before the baseline FK needs it
+
+    try:
+        baseline = await _auto_create_baseline(
+            db, organization_id, recommendation.site_id, plan.id)
+    except Exception:
+        # Best-effort only (Jornada 4 step 2): an unexpected failure while auto-computing the
+        # baseline must never block the action plan's own creation.
+        baseline = None
     await db.commit()
-    return _action_plan_to_dict(plan)
+
+    body = _action_plan_to_dict(plan)
+    body["baseline"] = _baseline_to_dict(baseline) if baseline is not None else None
+    return body
 
 
 @router.get("/action-plans")
