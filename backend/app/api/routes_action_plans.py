@@ -324,3 +324,23 @@ async def create_baseline(
     db.add(baseline)
     await db.commit()
     return _baseline_to_dict(baseline)
+
+
+@router.get("/action-plans/{action_plan_id}/baselines")
+async def list_baselines(
+    action_plan_id: uuid.UUID,
+    session: dict = Depends(require_permission("measurements.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    """Baselines is append-only, so 'history' here means every version row ever inserted for
+    this action plan, newest first -- never a single mutated row."""
+    organization_id = uuid.UUID(session["organization_id"])
+    await _get_action_plan_or_404(db, organization_id, action_plan_id)  # 404s cross-org/unknown
+    rows = (await db.execute(
+        select(Baseline)
+        .where(Baseline.organization_id == organization_id, Baseline.action_plan_id == action_plan_id)
+        .order_by(Baseline.created_at.desc())
+    )).scalars().all()
+    if not rows:
+        return {"is_empty": True, "baselines": []}
+    return {"is_empty": False, "baselines": [_baseline_to_dict(b) for b in rows]}
