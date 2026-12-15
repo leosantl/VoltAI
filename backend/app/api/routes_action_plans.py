@@ -7,10 +7,12 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.analytics.action_plan_lifecycle import is_legal_transition
+from app.analytics.adjustment_factors import ADJUSTED_LABEL, NOT_ADJUSTED_LABEL, apply_adjustment_factors
 from app.analytics.baseline_calculation import (
     BASELINE_WINDOW_MONTHS, DEFAULT_BASELINE_METHOD, compute_baseline_consumption,
 )
 from app.analytics.intervention_comparison import compare_before_after
+from app.analytics.savings_calculation import compute_savings
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
 from app.jobs.savings_verification import fetch_audited_bill_consumptions
@@ -18,9 +20,11 @@ from app.models.action_plan import ActionPlan
 from app.models.baseline import Baseline
 from app.models.energy_bill import EnergyBill
 from app.models.recommendation import Recommendation
+from app.models.savings_measurement import SavingsMeasurement
 from app.models.utility_account import UtilityAccount
 
 _COMPARISON_WINDOW_MONTHS = 3
+_MEASUREMENT_WINDOW_MONTHS = 3  # mirrors BASELINE_WINDOW_MONTHS/ADR-0016's own 3-month window
 
 router = APIRouter(tags=["action_plans"])
 
@@ -344,3 +348,127 @@ async def list_baselines(
     if not rows:
         return {"is_empty": True, "baselines": []}
     return {"is_empty": False, "baselines": [_baseline_to_dict(b) for b in rows]}
+
+
+def _savings_measurement_to_dict(m: SavingsMeasurement) -> dict:
+    return {
+        "id": str(m.id), "organization_id": str(m.organization_id),
+        "action_plan_id": str(m.action_plan_id), "baseline_id": str(m.baseline_id),
+        "method": m.method, "period_start": m.period_start.isoformat(),
+        "period_end": m.period_end.isoformat(),
+        "baseline_consumption": str(m.baseline_consumption),
+        "adjusted_baseline_consumption": (
+            str(m.adjusted_baseline_consumption) if m.adjusted_baseline_consumption is not None
+            else None
+        ),
+        "adjustment_label": (
+            NOT_ADJUSTED_LABEL if m.adjusted_baseline_consumption is None else ADJUSTED_LABEL
+        ),
+        "actual_consumption": str(m.actual_consumption),
+        "estimated_savings": str(m.estimated_savings),
+        "verified_savings": str(m.verified_savings) if m.verified_savings is not None else None,
+        "savings_type": m.savings_type, "adjustment_factors": m.adjustment_factors,
+        "evidence_file_ids": [str(f) for f in m.evidence_file_ids],
+        "created_at": m.created_at.isoformat(), "updated_at": m.updated_at.isoformat(),
+    }
+
+
+class AdjustmentFactorsInput(BaseModel):
+    source: str
+    factors: dict[str, Decimal]
+
+    @field_validator("source")
+    @classmethod
+    def source_must_not_be_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("source must not be blank")
+        return v
+
+    @field_validator("factors")
+    @classmethod
+    def factors_must_be_recognized_and_non_empty(cls, v: dict) -> dict:
+        from app.analytics.adjustment_factors import RECOGNIZED_FACTOR_KEYS
+        if not v:
+            raise ValueError("factors must have at least one entry when provided")
+        unknown = set(v) - set(RECOGNIZED_FACTOR_KEYS)
+        if unknown:
+            raise ValueError(f"unknown adjustment factor key(s): {sorted(unknown)}")
+        return v
+
+
+class CreateSavingsMeasurementRequest(BaseModel):
+    adjustment_factors: AdjustmentFactorsInput | None = None
+    evidence_file_ids: list[uuid.UUID] = []
+
+
+@router.post("/action-plans/{action_plan_id}/savings-measurements",
+             status_code=status.HTTP_201_CREATED)
+async def create_savings_measurement(
+    action_plan_id: uuid.UUID,
+    payload: CreateSavingsMeasurementRequest,
+    session: dict = Depends(require_permission("measurements.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    """M6-3: creates the `estimated` savings_measurements row for a completed action plan. The
+    periodic verification job (separate task) later updates this same row in place to
+    `verified` -- this table is NOT append-only, unlike baselines."""
+    organization_id = uuid.UUID(session["organization_id"])
+    plan = await _get_action_plan_or_404(db, organization_id, action_plan_id)
+    if plan.status != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail=f"action plan must be 'completed' before a savings measurement can be "
+                   f"registered (current status: {plan.status!r})",
+        )
+
+    baseline = (await db.execute(
+        select(Baseline)
+        .where(Baseline.organization_id == organization_id, Baseline.action_plan_id == plan.id)
+        .order_by(Baseline.created_at.desc())
+    )).scalars().first()
+    if baseline is None:
+        raise HTTPException(
+            status_code=409,
+            detail="no baseline registered for this action plan -- register one first via "
+                   "POST /action-plans/{id}/baselines",
+        )
+
+    period_start = plan.completed_at.date().replace(day=1)
+    period_end = period_start + relativedelta(months=_MEASUREMENT_WINDOW_MONTHS)
+    site_id = await _site_id_for_action_plan(db, plan)
+    bill_values = await fetch_audited_bill_consumptions(
+        db, organization_id, site_id, period_start, period_end)
+    if not bill_values:
+        raise HTTPException(
+            status_code=409,
+            detail="no audited energy_bills found yet in the post-intervention window "
+                   f"({period_start.isoformat()} to {period_end.isoformat()})",
+        )
+    actual_consumption = sum(bill_values, Decimal("0"))
+
+    adjustment_factors_dict = (
+        {"source": payload.adjustment_factors.source,
+         "factors": {k: str(v) for k, v in payload.adjustment_factors.factors.items()}}
+        if payload.adjustment_factors is not None else None
+    )
+    adjustment = apply_adjustment_factors(baseline.baseline_consumption, adjustment_factors_dict)
+    reference = (
+        adjustment.adjusted_baseline_consumption
+        if adjustment.adjusted_baseline_consumption is not None
+        else baseline.baseline_consumption
+    )
+    estimated_savings = compute_savings(reference, actual_consumption)
+
+    measurement = SavingsMeasurement(
+        organization_id=organization_id, action_plan_id=plan.id, baseline_id=baseline.id,
+        method=baseline.method, period_start=period_start, period_end=period_end,
+        baseline_consumption=baseline.baseline_consumption,
+        adjusted_baseline_consumption=adjustment.adjusted_baseline_consumption,
+        actual_consumption=actual_consumption, estimated_savings=estimated_savings,
+        verified_savings=None, savings_type="estimated",
+        adjustment_factors=adjustment_factors_dict or {},
+        evidence_file_ids=payload.evidence_file_ids,
+    )
+    db.add(measurement)
+    await db.commit()
+    return _savings_measurement_to_dict(measurement)
