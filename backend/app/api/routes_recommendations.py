@@ -11,6 +11,7 @@ from app.models.anomaly import Anomaly
 from app.models.recommendation import Recommendation
 from app.models.site import Site
 
+
 router = APIRouter(tags=["recommendations"])
 
 
@@ -84,6 +85,37 @@ async def create_recommendation_from_anomaly(
         payload.estimated_savings_amount, payload.confidence, payload.ease_of_implementation)
     recommendation = Recommendation(
         organization_id=organization_id, site_id=anomaly.site_id, anomaly_id=anomaly.id,
+        title=payload.title, description=payload.description,
+        estimated_savings_amount=payload.estimated_savings_amount,
+        estimated_savings_kwh=payload.estimated_savings_kwh, confidence=payload.confidence,
+        priority_score=priority_score, status="proposed",
+    )
+    db.add(recommendation)
+    await db.commit()
+    return _recommendation_to_dict(recommendation)
+
+
+class CreateDirectRecommendationRequest(CreateRecommendationRequest):
+    site_id: uuid.UUID
+
+
+@router.post("/recommendations", status_code=status.HTTP_201_CREATED)
+async def create_recommendation(
+    payload: CreateDirectRecommendationRequest,
+    session: dict = Depends(require_permission("recommendations.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    site = (await db.execute(
+        select(Site).where(Site.id == payload.site_id, Site.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if site is None:
+        raise HTTPException(status_code=404, detail="site not found")
+
+    priority_score = compute_priority_score(
+        payload.estimated_savings_amount, payload.confidence, payload.ease_of_implementation)
+    recommendation = Recommendation(
+        organization_id=organization_id, site_id=site.id, anomaly_id=None,
         title=payload.title, description=payload.description,
         estimated_savings_amount=payload.estimated_savings_amount,
         estimated_savings_kwh=payload.estimated_savings_kwh, confidence=payload.confidence,
