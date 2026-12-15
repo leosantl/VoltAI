@@ -472,3 +472,23 @@ async def create_savings_measurement(
     db.add(measurement)
     await db.commit()
     return _savings_measurement_to_dict(measurement)
+
+
+@router.get("/action-plans/{action_plan_id}/savings-measurements")
+async def list_savings_measurements(
+    action_plan_id: uuid.UUID,
+    session: dict = Depends(require_permission("measurements.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    await _get_action_plan_or_404(db, organization_id, action_plan_id)
+    rows = (await db.execute(
+        select(SavingsMeasurement)
+        .where(SavingsMeasurement.organization_id == organization_id,
+               SavingsMeasurement.action_plan_id == action_plan_id)
+        .order_by(SavingsMeasurement.created_at.desc())
+    )).scalars().all()
+    if not rows:
+        return {"is_empty": True, "savings_measurements": []}
+    return {"is_empty": False,
+            "savings_measurements": [_savings_measurement_to_dict(m) for m in rows]}
