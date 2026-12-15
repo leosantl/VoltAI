@@ -63,3 +63,38 @@ def test_detect_spikes_never_flags_without_a_full_baseline_window():
     # Only 5 days of history (< 7-day baseline window) — never guesses, even with a huge jump.
     readings = _series(date(2026, 1, 1), 5, lambda i, d: 500 if i == 4 else 100)
     assert detect_spikes("site-1", "meter-1", readings) == []
+
+
+from app.analytics.anomaly_detection import detect_night_consumption, night_hours_from_operating_hours
+
+
+def _night_series(start: date, n_days: int, night_value_fn):
+    readings = []
+    for i in range(n_days):
+        day = start + timedelta(days=i)
+        readings.append(_pt(f"day{i}-noon", day, 12, "50"))  # daytime noise, never "night"
+        readings.append(_pt(f"day{i}-night", day, 2, str(night_value_fn(i))))
+    return readings
+
+
+def test_night_hours_from_operating_hours_defaults_to_0_4_when_absent():
+    assert night_hours_from_operating_hours(None) == frozenset({0, 1, 2, 3, 4})
+
+
+def test_night_hours_from_operating_hours_uses_opens_closes_when_present():
+    hours = night_hours_from_operating_hours({"opens_at": 8, "closes_at": 20})
+    assert hours == frozenset(set(range(24)) - set(range(8, 20)))
+
+
+def test_detect_night_consumption_flags_abnormal_night_usage():
+    readings = _night_series(date(2026, 1, 1), 10, lambda i: 80 if i == 9 else 20)
+    candidates = detect_night_consumption("site-1", "meter-1", readings)
+    assert len(candidates) == 1
+    assert candidates[0].anomaly_type == "night_consumption"
+    assert candidates[0].period_start == date(2026, 1, 10)
+
+
+def test_detect_night_consumption_ignores_daytime_readings_entirely():
+    # Daytime spikes to 500 every day — never counted as "night consumption".
+    readings = [_pt(f"d{i}", date(2026, 1, 1) + timedelta(days=i), 12, "500") for i in range(10)]
+    assert detect_night_consumption("site-1", "meter-1", readings) == []

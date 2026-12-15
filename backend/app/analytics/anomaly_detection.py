@@ -111,3 +111,67 @@ def detect_spikes(site_id: str, meter_id: str, readings: list[ReadingPoint]) -> 
             methodology_version=SPIKE_METHODOLOGY_VERSION,
         ))
     return candidates
+
+
+_NIGHT_THRESHOLD_PCT = Decimal("30")
+NIGHT_CONSUMPTION_METHODOLOGY_VERSION = "night_consumption.v1"
+_DEFAULT_NIGHT_HOURS = frozenset({0, 1, 2, 3, 4})
+
+
+def night_hours_from_operating_hours(operating_hours: dict | None) -> frozenset:
+    """"Noite" = fora do horario de operacao do site, quando `sites.operating_hours` informa
+    `opens_at`/`closes_at` (horas inteiras, 0-23); cai explicitamente para 00h-04h quando o site
+    nao tem horario de operacao cadastrado ainda — o mesmo tipo de fallback explicito (nunca um
+    valor adivinhado silenciosamente) que `kpi.py::occupant_count_from_profile` ja usa para
+    `occupancy_profile` ausente."""
+    if not operating_hours:
+        return _DEFAULT_NIGHT_HOURS
+    opens_at = operating_hours.get("opens_at")
+    closes_at = operating_hours.get("closes_at")
+    if not isinstance(opens_at, int) or not isinstance(closes_at, int):
+        return _DEFAULT_NIGHT_HOURS
+    return frozenset(h for h in range(24) if not (opens_at <= h < closes_at))
+
+
+def detect_night_consumption(
+    site_id: str, meter_id: str, readings: list[ReadingPoint],
+    operating_hours: dict | None = None,
+) -> list[AnomalyCandidate]:
+    """M3-1 'consumo noturno fora de padrao': the exact same trailing-baseline rule as
+    `detect_spikes`, restricted to readings whose hour falls inside the site's night window."""
+    night_hours = night_hours_from_operating_hours(operating_hours)
+    night_readings = [r for r in readings if r.ts.hour in night_hours]
+    daily = _daily_totals(night_readings)
+    ids_by_day = _ids_by_day(night_readings)
+    days = sorted(daily)
+    candidates: list[AnomalyCandidate] = []
+    for i, day in enumerate(days):
+        window = days[max(0, i - _BASELINE_WINDOW_DAYS):i]
+        if len(window) < _BASELINE_WINDOW_DAYS:
+            continue
+        baseline_mean = sum((daily[d] for d in window), Decimal("0")) / len(window)
+        if baseline_mean == 0:
+            continue
+        actual = daily[day]
+        deviation_pct = _percent_deviation(baseline_mean, actual)
+        if deviation_pct < _NIGHT_THRESHOLD_PCT:
+            continue
+        expected = baseline_mean.quantize(Decimal("0.001"))
+        data_source_ids = [rid for d in window for rid in ids_by_day[d]] + ids_by_day[day]
+        candidates.append(AnomalyCandidate(
+            anomaly_type="night_consumption", site_id=site_id, meter_id=meter_id,
+            period_start=day, period_end=day,
+            expected_value=expected, actual_value=actual, deviation_pct=deviation_pct,
+            deviation_kwh=(actual - baseline_mean).quantize(Decimal("0.001")),
+            confidence=_scaled_confidence(deviation_pct, _NIGHT_THRESHOLD_PCT),
+            notes=[f"consumo noturno = leituras com hora (UTC) em {sorted(night_hours)}; "
+                   f"baseline = media dos {_BASELINE_WINDOW_DAYS} dias anteriores"],
+            data_source_ids=data_source_ids,
+            chart_points=[
+                {"period": f"baseline ({window[0].isoformat()} a {window[-1].isoformat()})",
+                 "expected": str(expected), "actual": str(expected)},
+                {"period": day.isoformat(), "expected": str(expected), "actual": str(actual)},
+            ],
+            methodology_version=NIGHT_CONSUMPTION_METHODOLOGY_VERSION,
+        ))
+    return candidates
