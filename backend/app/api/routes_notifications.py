@@ -1,5 +1,6 @@
 import uuid
-from fastapi import APIRouter, Depends, Query
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
@@ -36,3 +37,26 @@ async def list_notifications(
     if not rows:
         return {"is_empty": True, "notifications": []}
     return {"is_empty": False, "notifications": [_notification_to_dict(n) for n in rows]}
+
+
+@router.post("/notifications/{notification_id}/acknowledge")
+async def acknowledge_notification(
+    notification_id: uuid.UUID,
+    session: dict = Depends(require_permission("notifications.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    user_id = uuid.UUID(session["user_id"])
+    notification = (await db.execute(
+        select(Notification).where(
+            Notification.id == notification_id, Notification.organization_id == organization_id,
+            Notification.user_id == user_id,
+        )
+    )).scalar_one_or_none()
+    if notification is None:
+        raise HTTPException(status_code=404, detail="notification not found")
+    notification.status = "acknowledged"
+    if notification.acknowledged_at is None:
+        notification.acknowledged_at = datetime.now(timezone.utc)
+    await db.commit()
+    return _notification_to_dict(notification)
