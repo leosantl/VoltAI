@@ -57,3 +57,78 @@ def _seasonal_offsets(
         month_num: sum(residuals, Decimal("0")) / len(residuals)
         for month_num, residuals in residuals_by_month.items()
     }
+
+
+_MIN_HISTORY_MONTHS = 6
+_CONFIDENCE_Z = Decimal("1.96")  # ~95% two-sided interval around the fitted trend+seasonal value
+FORECAST_METHODOLOGY_VERSION = "linear_seasonal.v1"
+
+
+def _month_end(period_start: date) -> date:
+    last_day = calendar.monthrange(period_start.year, period_start.month)[1]
+    return date(period_start.year, period_start.month, last_day)
+
+
+def _period_bounds(label: str) -> tuple[date, date]:
+    year, month = int(label[:4]), int(label[5:7])
+    start = date(year, month, 1)
+    return start, _month_end(start)
+
+
+def _month_label_add(label: str, n: int) -> str:
+    year, month = int(label[:4]), int(label[5:7])
+    total = year * 12 + (month - 1) + n
+    new_year, new_month = divmod(total, 12)
+    return f"{new_year:04d}-{new_month + 1:02d}"
+
+
+def forecast_monthly_series(
+    history: list[MonthlyObservation], periods_ahead: int,
+) -> list[ForecastPoint]:
+    """M4-1: linear trend + additive month-of-year seasonal offset, with a ~95% confidence band
+    from the in-sample residual standard error (ADR-0012). Never forecasts without at least
+    `_MIN_HISTORY_MONTHS` of history — no opinion without enough data, the same discipline Fase 6's
+    detectors established for their own trailing baselines. `confidence_low`/`confidence_high` are
+    always computed together with `predicted_value` in the same return value — there is no code
+    path that returns one without the other."""
+    if len(history) < _MIN_HISTORY_MONTHS:
+        return []
+
+    ordered = sorted(history, key=lambda o: o.period)
+    periods = [o.period for o in ordered]
+    values = [o.value for o in ordered]
+    n = len(values)
+
+    slope, intercept = _ols_trend(values)
+    trend_fitted = [intercept + slope * Decimal(i) for i in range(n)]
+    seasonal = _seasonal_offsets(periods, trend_fitted, values)
+
+    # NOTE (deviation from the plan's literal code, see ADR-0012): the confidence band is derived
+    # from the *trend-only* residuals (value - trend_fitted), not the trend+seasonal residuals.
+    # `_seasonal_offsets` is the average residual per calendar month, so whenever a calendar month
+    # has few occurrences (minimally: exactly one, which is unavoidable with only
+    # `_MIN_HISTORY_MONTHS` = 6 months of distinct-month history) the seasonal offset exactly
+    # equals that month's trend residual, making the trend+seasonal residual identically zero —
+    # collapsing the confidence band to zero width even for a visibly noisy series. Seasonal
+    # offsets are a deterministic adjustment to the central estimate, not a source of modeled
+    # uncertainty, so they must not be subtracted before measuring residual noise.
+    residuals = [values[i] - trend_fitted[i] for i in range(n)]
+    variance = sum((r * r for r in residuals), Decimal("0")) / n
+    rmse = Decimal(str(math.sqrt(float(variance)))) if variance > 0 else Decimal("0")
+    half_width = (_CONFIDENCE_Z * rmse).quantize(_VALUE_SCALE, rounding=ROUND_HALF_UP)
+
+    last_label = periods[-1]
+    points: list[ForecastPoint] = []
+    for step in range(1, periods_ahead + 1):
+        label = _month_label_add(last_label, step)
+        x = Decimal(n - 1 + step)
+        month_num = int(label[5:7])
+        predicted = (intercept + slope * x + seasonal.get(month_num, Decimal("0"))).quantize(
+            _VALUE_SCALE, rounding=ROUND_HALF_UP)
+        period_start, period_end = _period_bounds(label)
+        points.append(ForecastPoint(
+            period_start=period_start, period_end=period_end, predicted_value=predicted,
+            confidence_low=(predicted - half_width).quantize(_VALUE_SCALE, rounding=ROUND_HALF_UP),
+            confidence_high=(predicted + half_width).quantize(_VALUE_SCALE, rounding=ROUND_HALF_UP),
+        ))
+    return points
