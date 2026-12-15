@@ -20,3 +20,4 @@ from app.models.energy_bill import EnergyBill  # noqa: F401
 from app.models.bill_line_item import BillLineItem  # noqa: F401
 from app.models.anomaly import Anomaly  # noqa: F401
 from app.models.forecast import Forecast  # noqa: F401
+from app.models.notification import Notification  # noqa: F401
