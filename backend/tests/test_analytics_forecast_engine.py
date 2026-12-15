@@ -89,3 +89,29 @@ def test_forecast_monthly_series_projects_a_higher_value_for_a_historically_seas
 
     by_month = {p.period_start.month: p for p in points}
     assert by_month[12].predicted_value > by_month[1].predicted_value + Decimal("10")
+
+
+# backend/tests/test_analytics_forecast_engine.py (append)
+import pytest
+from datetime import date
+from app.analytics.forecast_engine import aggregate_annual_forecast
+
+
+def test_aggregate_annual_forecast_sums_values_and_propagates_confidence_as_root_sum_of_squares():
+    monthly_points = [
+        ForecastPoint(period_start=date(2026, m, 1), period_end=date(2026, m, 28),
+                      predicted_value=Decimal("100"), confidence_low=Decimal("95"),
+                      confidence_high=Decimal("105"))
+        for m in range(1, 5)
+    ]
+    annual = aggregate_annual_forecast(monthly_points)
+    assert annual.predicted_value == Decimal("400.000")
+    assert annual.confidence_high == Decimal("410.000")
+    assert annual.confidence_low == Decimal("390.000")
+    assert annual.period_start == date(2026, 1, 1)
+    assert annual.period_end == date(2026, 4, 28)
+
+
+def test_aggregate_annual_forecast_rejects_an_empty_list():
+    with pytest.raises(ValueError):
+        aggregate_annual_forecast([])

@@ -132,3 +132,26 @@ def forecast_monthly_series(
             confidence_high=(predicted + half_width).quantize(_VALUE_SCALE, rounding=ROUND_HALF_UP),
         ))
     return points
+
+
+def aggregate_annual_forecast(monthly_points: list[ForecastPoint]) -> ForecastPoint:
+    """M4-1's 'anual' horizon: sums the monthly predicted values, propagating the confidence band
+    under a simplifying (documented in ADR-0012) independence assumption across months: the
+    annual half-width is sqrt(sum of squared monthly half-widths), not a plain sum — this likely
+    understates the true annual uncertainty if month-to-month errors are correlated (e.g. a
+    persistent seasonal mis-estimate), a known, documented limitation, not an oversight. Never
+    called with an empty list — callers only invoke it after `forecast_monthly_series` returned at
+    least one point."""
+    if not monthly_points:
+        raise ValueError("cannot aggregate an empty list of monthly forecast points")
+    predicted = sum((p.predicted_value for p in monthly_points), Decimal("0"))
+    half_widths_sq = sum(
+        ((p.confidence_high - p.predicted_value) ** 2 for p in monthly_points), Decimal("0")
+    )
+    half_width = Decimal(str(math.sqrt(float(half_widths_sq))))
+    return ForecastPoint(
+        period_start=monthly_points[0].period_start, period_end=monthly_points[-1].period_end,
+        predicted_value=predicted.quantize(_VALUE_SCALE, rounding=ROUND_HALF_UP),
+        confidence_low=(predicted - half_width).quantize(_VALUE_SCALE, rounding=ROUND_HALF_UP),
+        confidence_high=(predicted + half_width).quantize(_VALUE_SCALE, rounding=ROUND_HALF_UP),
+    )
