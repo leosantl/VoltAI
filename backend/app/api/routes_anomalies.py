@@ -1,5 +1,8 @@
 import uuid
+import datetime
+from datetime import timezone as dt_timezone
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
@@ -76,5 +79,43 @@ async def investigate_anomaly(
         raise HTTPException(status_code=409,
                              detail=f"cannot investigate an anomaly in status {anomaly.status!r}")
     anomaly.status = "investigating"
+    await db.commit()
+    return _anomaly_to_dict(anomaly)
+
+
+class ResolveAnomalyRequest(BaseModel):
+    cause_note: str
+
+    @field_validator("cause_note")
+    @classmethod
+    def cause_note_must_not_be_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("cause_note must not be blank")
+        return v
+
+
+@router.post("/anomalies/{anomaly_id}/resolve")
+async def resolve_anomaly(
+    anomaly_id: uuid.UUID,
+    payload: ResolveAnomalyRequest,
+    session: dict = Depends(require_permission("anomalies.resolve")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    anomaly = (await db.execute(
+        select(Anomaly).where(Anomaly.id == anomaly_id, Anomaly.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if anomaly is None:
+        raise HTTPException(status_code=404, detail="anomaly not found")
+    if anomaly.status not in ("open", "investigating"):
+        raise HTTPException(status_code=409,
+                             detail=f"cannot resolve an anomaly in status {anomaly.status!r}")
+
+    assumptions = dict(anomaly.assumptions or {})
+    assumptions["resolution_note"] = payload.cause_note
+    assumptions["resolved_by_user_id"] = session["user_id"]
+    assumptions["resolved_at"] = datetime.datetime.now(dt_timezone.utc).isoformat()
+    anomaly.assumptions = assumptions  # full reassignment: JSONB mutation is not tracked in-place
+    anomaly.status = "resolved"
     await db.commit()
     return _anomaly_to_dict(anomaly)
