@@ -43,3 +43,18 @@ async def list_anomalies(
     if not rows:
         return {"is_empty": True, "anomalies": []}
     return {"is_empty": False, "anomalies": [_anomaly_to_dict(a) for a in rows]}
+
+
+@router.get("/anomalies/{anomaly_id}")
+async def get_anomaly(
+    anomaly_id: uuid.UUID,
+    session: dict = Depends(require_permission("anomalies.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    anomaly = (await db.execute(
+        select(Anomaly).where(Anomaly.id == anomaly_id, Anomaly.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if anomaly is None:
+        raise HTTPException(status_code=404, detail="anomaly not found")
+    return _anomaly_to_dict(anomaly)
