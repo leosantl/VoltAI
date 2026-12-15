@@ -12,6 +12,7 @@ from app.api.routes_bills import router as bills_router
 from app.api.routes_dashboard import router as dashboard_router
 from app.api.routes_anomalies import router as anomalies_router
 from app.api.routes_forecasts import router as forecasts_router
+from app.api.routes_notifications import router as notifications_router
 from app.api.routes_recommendations import router as recommendations_router
 
 
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
     application.include_router(dashboard_router)
     application.include_router(anomalies_router)
     application.include_router(forecasts_router)
+    application.include_router(notifications_router)
     application.include_router(recommendations_router)
     return application
 
