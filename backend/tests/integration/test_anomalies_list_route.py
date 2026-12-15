@@ -12,6 +12,10 @@ from app.db import AsyncSessionLocal, tenant_scoped_session
 from app.seed import seed_all, DEMO_USER_EMAIL
 from app.models.user import User
 from app.models.membership import Membership
+from app.models.organization import Organization
+from app.models.role import Role
+from app.models.permission import Permission
+from app.models.role_permission import RolePermission
 
 
 async def _admin_cookie(monkeypatch):
@@ -81,3 +85,38 @@ async def test_list_anomalies_filters_by_severity_site_and_status(monkeypatch):
 
     status_ids = {a["id"] for a in by_status.json()["anomalies"]}
     assert resolved_id in status_ids and high_id not in status_ids and low_id not in status_ids
+
+
+@pytest.mark.asyncio
+async def test_list_anomalies_is_empty_for_a_fresh_organization_with_zero_anomalies(monkeypatch):
+    # Deliberately NOT the shared demo org (see this plan's "Conventions note") — an is_empty
+    # assertion must never depend on no other test having touched the shared org first.
+    suffix = uuid.uuid4()
+    async with AsyncSessionLocal() as session:
+        org = Organization(name=f"Anomalies Empty Org {suffix}")
+        session.add(org)
+        await session.flush()
+        role = Role(organization_id=org.id, name="anomalies_empty_role", is_system_role=False)
+        session.add(role)
+        await session.flush()
+        anomalies_read = (await session.execute(
+            select(Permission).where(Permission.code == "anomalies.read"))).scalar_one()
+        session.add(RolePermission(role_id=role.id, permission_id=anomalies_read.id))
+        user = User(email=f"anomalies-empty-{suffix}@test.local")
+        session.add(user)
+        await session.flush()
+        session.add(Membership(organization_id=org.id, user_id=user.id, role_id=role.id,
+                                status="active"))
+        await session.commit()
+        org_id, user_id = str(org.id), str(user.id)
+
+    fake = FakeRedis()
+    monkeypatch.setattr(dependencies, "get_redis", lambda: fake)
+    store = SessionStore(fake)
+    session_id = await store.create({"user_id": user_id, "organization_id": org_id})
+    cookie = sign_session_id(session_id)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/anomalies", cookies={COOKIE_NAME: cookie})
+
+    assert resp.json() == {"is_empty": True, "anomalies": []}
