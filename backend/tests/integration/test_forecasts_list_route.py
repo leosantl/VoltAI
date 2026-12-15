@@ -1,0 +1,86 @@
+import pytest
+from datetime import date
+from decimal import Decimal
+from httpx import ASGITransport, AsyncClient
+from fakeredis.aioredis import FakeRedis
+from sqlalchemy import select, text
+from app.main import app
+from app.auth import dependencies
+from app.auth.session import SessionStore
+from app.auth.cookies import sign_session_id, COOKIE_NAME
+from app.db import AsyncSessionLocal, tenant_scoped_session
+from app.seed import seed_all, DEMO_USER_EMAIL
+from app.models.user import User
+from app.models.membership import Membership
+
+
+async def _admin_cookie(monkeypatch):
+    async with AsyncSessionLocal() as session:
+        await seed_all(session)
+        await session.commit()
+        admin = (await session.execute(select(User).where(User.email == DEMO_USER_EMAIL))).scalar_one()
+        membership = (await session.execute(
+            select(Membership).where(Membership.user_id == admin.id))).scalar_one()
+    fake = FakeRedis()
+    monkeypatch.setattr(dependencies, "get_redis", lambda: fake)
+    store = SessionStore(fake)
+    session_id = await store.create(
+        {"user_id": str(admin.id), "organization_id": str(membership.organization_id)})
+    return sign_session_id(session_id), str(membership.organization_id)
+
+
+async def _insert_forecast(org_id: str, **overrides) -> str:
+    # NOTE: deviation from the plan's literal fixture, which used ISO date strings and numeric
+    # strings as raw-SQL params. Per this project's documented asyncpg param-typing bug
+    # (backend/tests/TENANCY_ISOLATION_CHECKLIST.md and this phase's conventions), real
+    # date(...)/Decimal(...) Python objects are used instead.
+    defaults = {
+        "metric": "consumption", "horizon": "monthly", "period_start": date(2026, 1, 1),
+        "period_end": date(2026, 1, 31), "predicted_value": Decimal("1000.000"),
+        "confidence_low": Decimal("900.000"), "confidence_high": Decimal("1100.000"),
+        "methodology_version": "linear_seasonal.v1", "scenario_id": None,
+    }
+    defaults.update(overrides)
+    async for session in tenant_scoped_session(org_id):
+        site_id = (await session.execute(text(
+            "INSERT INTO sites (organization_id, name, area_m2) VALUES "
+            "(:o, 'Forecast List Site', 100) RETURNING id"), {"o": org_id})).scalar()
+        forecast_id = (await session.execute(text(
+            "INSERT INTO forecasts (organization_id, site_id, metric, horizon, period_start, "
+            "period_end, predicted_value, confidence_low, confidence_high, methodology_version, "
+            "scenario_id) VALUES (:o, :s, :metric, :horizon, :period_start, :period_end, "
+            ":predicted_value, :confidence_low, :confidence_high, :methodology_version, "
+            ":scenario_id) RETURNING id"), {"o": org_id, "s": site_id, **defaults})).scalar()
+        await session.commit()
+    return str(forecast_id)
+
+
+@pytest.mark.asyncio
+async def test_list_forecasts_returns_a_just_inserted_base_forecast(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    forecast_id = await _insert_forecast(org_id)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/forecasts", cookies={COOKIE_NAME: cookie})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["is_empty"] is False
+    ids = {f["id"] for f in body["forecasts"]}
+    assert forecast_id in ids  # scoped to this specific inserted row, not an org-wide count
+
+
+@pytest.mark.asyncio
+async def test_list_forecasts_never_returns_a_null_confidence_bound(monkeypatch):
+    # M4-1's hard acceptance criterion, asserted again at the HTTP response layer (the DB-level
+    # NOT NULL/CHECK constraints from migration 0037 are what actually makes this impossible to
+    # violate; this test is the defense-in-depth proof at the boundary the UI actually consumes).
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    forecast_id = await _insert_forecast(org_id)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/forecasts", cookies={COOKIE_NAME: cookie})
+
+    matching = [f for f in resp.json()["forecasts"] if f["id"] == forecast_id][0]
+    assert matching["confidence_low"] is not None
+    assert matching["confidence_high"] is not None
