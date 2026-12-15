@@ -213,3 +213,57 @@ must be verified the same way. Fase 9 (Measurement & Verification) should additi
 phase's own `user_id`-plus-`organization_id` double-scoping pattern on `notifications` as the
 template for any future table whose rows are meant for one specific user within an organization,
 not the whole organization.
+
+## Fase 9 (Módulo 6 measurement & verification) coverage
+
+Fase 9 adds two new tables, following the exact same pattern as every prior phase, plus one new
+wrinkle (an append-only table with a second new table versioned against it):
+
+- `baselines` — `tests/integration/test_rls_baselines.py` (two-org `tenant_scoped_session`
+  isolation test, added alongside the RLS-enabling migration `0046_rls_baselines`), plus
+  HTTP-level 404 tests across list/create in
+  `tests/integration/test_baselines_route_cross_org_isolation.py`. **This table is also
+  append-only** (M6-1: "baseline versionada, nunca sobrescrita silenciosamente") — migration
+  `0047_baselines_append_only.py` `REVOKE`s `UPDATE`/`DELETE` and adds a rejection trigger at the
+  database level, mirroring `0011_audit_logs_append_only.py` exactly, proven directly by
+  `tests/integration/test_baselines_append_only.py`'s two tests (one `UPDATE`, one `DELETE`, both
+  expected to raise). Any future append-only table should follow this same two-migration split
+  (create+RLS, then a dedicated append-only migration) rather than trying to fold the `REVOKE`/
+  trigger into the `CREATE TABLE` migration itself.
+- `savings_measurements` — `tests/integration/test_rls_savings_measurements.py` (added alongside
+  `0049_rls_savings_measurements`), plus HTTP-level 404 tests across create/list/the combined
+  `measurement` view in `tests/integration/test_savings_measurements_route_cross_org_isolation.py`.
+  This table is **not** append-only (unlike `baselines`) — the verification job legitimately
+  `UPDATE`s a row in place (`savings_type: estimated -> verified`), proven directly by
+  `tests/integration/test_run_savings_verification_job.py`, which is also this phase's own
+  instance of the job-idempotency proof every prior phase's own job has required (Fase 8's
+  overdue-job precedent): running the job twice against the same eligible row verifies it exactly
+  once, never twice — obtained "for free" from the state-transition itself (`verified` no longer
+  matches the job's own `WHERE savings_type = 'estimated'` clause on a second run), the same
+  mechanism Fase 8's own job used, applied to a different table.
+- `tests/integration/test_measurements_route_enforces_rls.py` — the GET-route RLS-wiring
+  regression test, covering both `GET /action-plans/{id}/baselines` and
+  `GET /action-plans/{id}/measurement`, following the precedent Fases 5/6/7/8 set (including
+  their own carried-forward heads-up about the `Depends()`-binds-at-decoration-time vacuity risk —
+  not re-litigated here).
+- `tests/integration/test_savings_verification_end_to_end.py` — proves the HTTP-created route
+  (Task 22) and the verification job (Task 15) actually compose end to end, not just that each
+  passes its own isolated unit tests: a measurement created via `POST .../savings-measurements`
+  is later flipped to `verified` in place by
+  `verify_eligible_savings_measurements_for_organization`, and a not-yet-eligible one is left
+  untouched. Added after the Parte C review flagged the gap — any future phase that splits a
+  write path (HTTP route) and a read/transition path (job) across two independently-tested units
+  should add this same end-to-end seam test, not rely on the two unit suites alone to prove they
+  compose.
+
+Also note (specific to this phase, not a general rule change): `baselines` rows are also created
+by a side effect of an *existing* route (`routes_action_plans.py::create_action_plan`, Task 17) —
+RLS-isolated through the same `get_db_for_session` dependency that route already used before this
+phase touched it, so no new isolation mechanism was introduced there, only a new write path
+through an already-isolated one. Fase 10 and beyond must follow the exact same pattern for any new
+table (one two-org `tenant_scoped_session` isolation test per new table, added in the same task as
+its RLS-enabling migration, plus at least one HTTP-level 403/404 test for its primary read/write
+routes), and should additionally note this phase's own append-only-table pattern
+(`baselines`/`audit_logs`) as the template for any future table whose own acceptance criteria
+require an immutable, versioned history rather than relying on application code alone to never
+call `UPDATE`.
