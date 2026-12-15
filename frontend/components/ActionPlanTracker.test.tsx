@@ -142,4 +142,24 @@ describe("ActionPlanTracker", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/cannot start a plan/i);
   });
+
+  it("links to the tela-19 measurement page for a completed plan", async () => {
+    vi.spyOn(actionPlansApi, "listActionPlans").mockResolvedValue({
+      is_empty: false,
+      action_plans: [{ ...PLANNED_PLAN, status: "completed", has_intervention_comparison: true }],
+    });
+    render(<ActionPlanTracker />);
+    await waitFor(() => expect(screen.getByText("Trocar lampadas")).toBeInTheDocument());
+    const link = screen.getByRole("link", { name: /medição e verificação/i });
+    expect(link).toHaveAttribute("href", "/action-plans/p1/measurement");
+  });
+
+  it("does not link to tela 19 for a plan that is not completed yet", async () => {
+    vi.spyOn(actionPlansApi, "listActionPlans").mockResolvedValue({
+      is_empty: false, action_plans: [PLANNED_PLAN],
+    });
+    render(<ActionPlanTracker />);
+    await waitFor(() => expect(screen.getByText("Trocar lampadas")).toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: /medição e verificação/i })).not.toBeInTheDocument();
+  });
 });

@@ -1,6 +1,7 @@
 // frontend/components/ActionPlanTracker.tsx
 "use client";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   listActionPlans, startActionPlan, completeActionPlan, cancelActionPlan, ActionPlan,
 } from "../lib/action-plans";
@@ -61,7 +62,8 @@ export function ActionPlanTracker() {
       <table>
         <thead>
           <tr>
-            <th>Título</th><th>Prazo</th><th>Status</th><th>Ações</th><th>Comparação antes/depois</th>
+            <th>Título</th><th>Prazo</th><th>Status</th><th>Ações</th>
+            <th>Comparação antes/depois</th><th>Medição e verificação</th>
           </tr>
         </thead>
         <tbody>
@@ -87,6 +89,13 @@ export function ActionPlanTracker() {
                   </span>
                 ) : p.has_intervention_comparison ? (
                   <span>Sem dados suficientes para comparação</span>
+                ) : (
+                  <span>Disponível após conclusão</span>
+                )}
+              </td>
+              <td>
+                {p.status === "completed" ? (
+                  <Link href={`/action-plans/${p.id}/measurement`}>Medição e verificação</Link>
                 ) : (
                   <span>Disponível após conclusão</span>
                 )}
