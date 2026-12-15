@@ -173,3 +173,21 @@ async def get_action_plan(
     body = _action_plan_to_dict(plan)
     body["intervention_comparison"] = await _intervention_comparison_or_none(db, organization_id, plan)
     return body
+
+
+@router.post("/action-plans/{action_plan_id}/start")
+async def start_action_plan(
+    action_plan_id: uuid.UUID,
+    session: dict = Depends(require_permission("action_plans.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    plan = await _get_action_plan_or_404(db, organization_id, action_plan_id)
+    if not is_legal_transition(plan.status, "in_progress"):
+        raise HTTPException(status_code=409,
+                             detail=f"cannot start a plan in status {plan.status!r}")
+    plan.status = "in_progress"
+    if plan.started_at is None:
+        plan.started_at = datetime.now(timezone.utc)
+    await db.commit()
+    return _action_plan_to_dict(plan)
