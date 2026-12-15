@@ -14,6 +14,7 @@ from app.api.routes_anomalies import router as anomalies_router
 from app.api.routes_forecasts import router as forecasts_router
 from app.api.routes_notifications import router as notifications_router
 from app.api.routes_recommendations import router as recommendations_router
+from app.api.routes_action_plans import router as action_plans_router
 
 
 def create_app() -> FastAPI:
@@ -33,6 +34,7 @@ def create_app() -> FastAPI:
     application.include_router(forecasts_router)
     application.include_router(notifications_router)
     application.include_router(recommendations_router)
+    application.include_router(action_plans_router)
     return application
 
 
