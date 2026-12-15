@@ -1,3 +1,4 @@
+import uuid
 import pytest
 from datetime import date
 from decimal import Decimal
@@ -84,3 +85,42 @@ async def test_list_forecasts_never_returns_a_null_confidence_bound(monkeypatch)
     matching = [f for f in resp.json()["forecasts"] if f["id"] == forecast_id][0]
     assert matching["confidence_low"] is not None
     assert matching["confidence_high"] is not None
+
+
+@pytest.mark.asyncio
+async def test_list_forecasts_filters_by_metric_and_horizon(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    consumption_id = await _insert_forecast(org_id, metric="consumption")
+    cost_id = await _insert_forecast(org_id, metric="cost")
+    annual_id = await _insert_forecast(org_id, metric="consumption", horizon="annual",
+                                        period_start=date(2026, 1, 1), period_end=date(2026, 12, 31))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        by_metric = await client.get("/forecasts?metric=cost", cookies={COOKIE_NAME: cookie})
+        by_horizon = await client.get("/forecasts?horizon=annual", cookies={COOKIE_NAME: cookie})
+
+    metric_ids = {f["id"] for f in by_metric.json()["forecasts"]}
+    assert cost_id in metric_ids and consumption_id not in metric_ids
+
+    horizon_ids = {f["id"] for f in by_horizon.json()["forecasts"]}
+    assert annual_id in horizon_ids and consumption_id not in horizon_ids
+
+
+@pytest.mark.asyncio
+async def test_list_forecasts_without_scenario_id_returns_only_base_rows(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    base_id = await _insert_forecast(org_id)
+    scenario_id = str(uuid.uuid4())
+    scenario_row_id = await _insert_forecast(
+        org_id, scenario_id=scenario_id, methodology_version="night_consumption_reduction.v1")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        default_resp = await client.get("/forecasts", cookies={COOKIE_NAME: cookie})
+        scenario_resp = await client.get(
+            f"/forecasts?scenario_id={scenario_id}", cookies={COOKIE_NAME: cookie})
+
+    default_ids = {f["id"] for f in default_resp.json()["forecasts"]}
+    assert base_id in default_ids and scenario_row_id not in default_ids
+
+    scenario_ids = {f["id"] for f in scenario_resp.json()["forecasts"]}
+    assert scenario_row_id in scenario_ids and base_id not in scenario_ids
