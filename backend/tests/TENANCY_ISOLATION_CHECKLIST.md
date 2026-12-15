@@ -98,3 +98,31 @@ organization instead — the same pattern `test_dashboard_route_cross_org_isolat
 `stray_orgs` cleanup convention already use. Until then, treat an "empty org" or exact-count
 assertion that fails only in full-suite runs (and passes when its file is run alone with a clean
 demo org) as this known issue, not a regression.
+
+## Fase 6 (Módulo 3 anomaly detection) coverage
+
+Fase 6 adds one new table, `anomalies`, following the exact same pattern as every prior phase:
+- `anomalies` — `tests/integration/test_rls_anomalies.py` (two-org `tenant_scoped_session`
+  isolation test, added alongside the RLS-enabling migration `0036_rls_anomalies`), plus
+  HTTP-level 404 tests across all four routes in
+  `tests/integration/test_anomalies_route_cross_org_isolation.py` (list/detail/investigate/
+  resolve, not just detail — this phase's mutation routes are covered by the same single test,
+  since a single org-B actor with its own `anomalies.resolve`-granted role attempts all four).
+- `tests/integration/test_anomalies_route_enforces_rls.py` — the GET-route RLS-wiring regression
+  test, following the precedent `test_dashboard_route_enforces_rls.py` set in Fase 5.
+
+Also note (specific to this phase, not a general rule change): `anomalies` rows are also created
+by a DB-touching job function (`app/jobs/anomaly_detection.py::run_anomaly_detection_for_organization`,
+not an HTTP route), and it is *also* RLS-isolated — it runs through `tenant_scoped_session`, the
+exact same mechanism every route uses, proven directly in
+`tests/integration/test_run_anomaly_detection_job.py` by scoping each assertion to the specific
+organization/site the test itself just created (never an org-wide count on the shared demo org,
+per this plan's own conventions note).
+
+Fase 7 and beyond must follow the exact same pattern for any new table (one two-org
+`tenant_scoped_session` isolation test per new table, added in the same task as its RLS-enabling
+migration, plus at least one HTTP-level 403/404 test for its primary read/write routes), the
+GET-route RLS-wiring pattern for any new read-only aggregation route Fase 5 established, and this
+phase's reminder: if a new DB-touching job/script function is introduced (not just an HTTP
+route), it still needs its own isolation proof — `tenant_scoped_session` usage is not implied by
+"it's not a route," it must be verified the same way.
