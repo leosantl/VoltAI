@@ -163,3 +163,53 @@ GET-route RLS-wiring pattern Fase 5 established, and the reminder every prior ph
 if a new DB-touching job/script function is introduced (not just an HTTP route), it still needs
 its own isolation proof — `tenant_scoped_session` usage is not implied by "it's not a route," it
 must be verified the same way.
+
+## Fase 8 (Módulo 5 efficiency manager) coverage
+
+Fase 8 adds three new tables, following the exact same pattern as every prior phase:
+- `recommendations` — `tests/integration/test_rls_recommendations.py` (two-org
+  `tenant_scoped_session` isolation test, added alongside the RLS-enabling migration
+  `0040_rls_recommendations`), plus HTTP-level 404 tests across list/detail/approve/reject in
+  `tests/integration/test_recommendations_route_cross_org_isolation.py`.
+- `action_plans` — `tests/integration/test_rls_action_plans.py` (added alongside
+  `0042_rls_action_plans`), plus HTTP-level 404 tests across list/detail/start/complete/cancel in
+  `tests/integration/test_action_plans_route_cross_org_isolation.py`.
+- `notifications` — `tests/integration/test_rls_notifications.py` (added alongside
+  `0044_rls_notifications`), plus HTTP-level tests in
+  `tests/integration/test_notifications_route_cross_org_isolation.py`. This table additionally
+  scopes every query by `user_id`, not just `organization_id` — `GET /notifications` and
+  `POST /notifications/{id}/acknowledge` both require `Notification.user_id == session["user_id"]`
+  in addition to the usual `organization_id` filter, proven directly by
+  `tests/integration/test_notifications_acknowledge_route.py::test_acknowledge_404s_for_a_
+  notification_addressed_to_someone_else` — a same-organization, different-user 404, a narrower
+  and equally mandatory check than cross-organization isolation alone.
+- `tests/integration/test_recommendations_route_enforces_rls.py`,
+  `tests/integration/test_action_plans_route_enforces_rls.py`,
+  `tests/integration/test_notifications_route_enforces_rls.py` — the GET-route RLS-wiring
+  regression test, following the precedent Fases 5/6/7 set (including their own carried-forward
+  heads-up about the `Depends()`-binds-at-decoration-time vacuity risk — not re-litigated here).
+
+Also note (specific to this phase, not a general rule change): `action_plans` rows are also
+mutated by a DB-touching job function (`app/jobs/action_plan_overdue.py::flag_overdue_action_
+plans_for_organization`, not an HTTP route), and `notifications` rows are *created only* by that
+same job — both are RLS-isolated via `tenant_scoped_session`, proven directly in
+`tests/integration/test_run_action_plan_overdue_job.py` by scoping each assertion to the specific
+organization/plan the test itself just created (never an org-wide count on the shared demo org,
+per this plan's own conventions note, which repeats every prior phase's). That same test file is
+also this phase's instance of the job-idempotency proof every prior phase's own job has required
+(Fase 6's `_already_open` precedent): running the job twice against the same overdue plan creates
+exactly one notification, never two — here obtained "for free" from the state-machine transition
+itself (`overdue` no longer matches the job's own `WHERE status IN ('planned','in_progress')`
+clause on a second run) rather than a separate existence check, which is itself worth noting as a
+*different* idempotency mechanism than Fase 6's, not a weaker one.
+
+Fase 9 and beyond must follow the exact same pattern for any new table (one two-org
+`tenant_scoped_session` isolation test per new table, added in the same task as its RLS-enabling
+migration, plus at least one HTTP-level 403/404 test for its primary read/write routes), the
+GET-route RLS-wiring pattern Fase 5 established, and the reminder every prior phase has repeated:
+if a new DB-touching job/script function is introduced (not just an HTTP route), it still needs
+its own isolation proof — `tenant_scoped_session` usage is not implied by "it's not a route," it
+must be verified the same way. Fase 9 (Measurement & Verification) should additionally note this
+phase's own `user_id`-plus-`organization_id` double-scoping pattern on `notifications` as the
+template for any future table whose rows are meant for one specific user within an organization,
+not the whole organization.
