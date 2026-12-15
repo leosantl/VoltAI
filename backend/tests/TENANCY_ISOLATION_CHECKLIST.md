@@ -126,3 +126,40 @@ GET-route RLS-wiring pattern for any new read-only aggregation route Fase 5 esta
 phase's reminder: if a new DB-touching job/script function is introduced (not just an HTTP
 route), it still needs its own isolation proof — `tenant_scoped_session` usage is not implied by
 "it's not a route," it must be verified the same way.
+
+## Fase 7 (Módulo 4 forecast engine) coverage
+
+Fase 7 adds one new table, `forecasts`, following the exact same pattern as every prior phase:
+- `forecasts` — `tests/integration/test_rls_forecasts.py` (two-org `tenant_scoped_session`
+  isolation test, added alongside the RLS-enabling migration `0038_rls_forecasts`), plus an
+  HTTP-level test in `tests/integration/test_forecasts_route_cross_org_isolation.py` covering both
+  `GET /forecasts` (empty-state for an org with no rows of its own) and `POST /forecasts/simulate`
+  (404 against a site id that doesn't exist in that org).
+- `tests/integration/test_forecasts_route_enforces_rls.py` — the GET-route RLS-wiring regression
+  test, following the precedent `test_dashboard_route_enforces_rls.py`/`test_anomalies_route_
+  enforces_rls.py` set in Fases 5/6 (including that test's own carried-forward heads-up about the
+  `Depends()`-binds-at-decoration-time vacuity risk — not re-litigated here, see Task 21).
+
+Also note (specific to this phase, not a general rule change): `forecasts` rows are also created
+by a DB-touching job function (`app/jobs/forecast_generation.py::run_forecast_generation_for_
+organization`, not an HTTP route), and it is *also* RLS-isolated — it runs through
+`tenant_scoped_session`, the exact same mechanism every route uses, proven directly in
+`tests/integration/test_run_forecast_generation_job.py` by scoping each assertion to the specific
+organization/site the test itself just created (never an org-wide count on the shared demo org,
+per this plan's own conventions note, which repeats Fase 6's). Unlike Fase 6's `anomalies` (an
+append-only event table), `forecasts`' base rows (`scenario_id IS NULL`) are *replaced* on every
+job run for a given (site, metric, horizon) — Task 13's `_replace_base_forecast` always scopes its
+`DELETE` to `scenario_id IS NULL` for that exact triple, so it can never touch another site's rows,
+another organization's rows (enforced by RLS regardless), or a scenario's own rows for the *same*
+site — the last of those three is additionally proven directly by
+`tests/integration/test_forecasts_simulate_does_not_overwrite_base.py` (Task 20), which is this
+phase's concrete instance of "a DB-touching job/route must never silently cross a boundary it
+isn't scoped to," one level more specific than plain multi-tenant isolation.
+
+Fase 8 and beyond must follow the exact same pattern for any new table (one two-org
+`tenant_scoped_session` isolation test per new table, added in the same task as its RLS-enabling
+migration, plus at least one HTTP-level 403/404 test for its primary read/write routes), the
+GET-route RLS-wiring pattern Fase 5 established, and the reminder every prior phase has repeated:
+if a new DB-touching job/script function is introduced (not just an HTTP route), it still needs
+its own isolation proof — `tenant_scoped_session` usage is not implied by "it's not a route," it
+must be verified the same way.
