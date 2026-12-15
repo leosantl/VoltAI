@@ -124,3 +124,34 @@ def test_detect_drift_does_not_flag_a_single_anomalous_day_inside_a_stable_windo
 def test_detect_drift_requires_two_full_windows_of_history():
     readings = _series(date(2026, 1, 1), 10, lambda i, d: 140 if i >= 7 else 100)
     assert detect_drift("site-1", "meter-1", readings) == []
+
+
+from app.analytics.anomaly_detection import SiteConsumptionSummary, detect_cross_site_deviation
+
+
+def _site(site_id, site_type, area_m2, total_kwh):
+    return SiteConsumptionSummary(site_id=site_id, site_type=site_type,
+                                   area_m2=Decimal(area_m2), total_consumption_kwh=Decimal(total_kwh),
+                                   data_source_ids=[f"{site_id}-bill"])
+
+
+def test_detect_cross_site_deviation_flags_a_site_far_above_its_peer_median():
+    sites = [_site("s1", "store", "100", "500"), _site("s2", "store", "100", "100"),
+             _site("s3", "store", "100", "110")]
+    candidates = detect_cross_site_deviation(sites, date(2026, 1, 1), date(2026, 1, 31))
+    assert len(candidates) == 1
+    assert candidates[0].anomaly_type == "cross_site_deviation"
+    assert candidates[0].site_id == "s1"
+    assert candidates[0].deviation_kwh is None  # intensity metric, not a kWh amount — see ADR-0010
+
+
+def test_detect_cross_site_deviation_never_compares_across_incompatible_site_types():
+    sites = [_site("s1", "store", "100", "500"), _site("s2", "hospital", "100", "100"),
+              _site("s3", "hospital", "100", "110")]
+    # "s1" has no same-type peers at all (its only group member) — never compared to the hospitals.
+    assert detect_cross_site_deviation(sites, date(2026, 1, 1), date(2026, 1, 31)) == []
+
+
+def test_detect_cross_site_deviation_requires_at_least_two_peers():
+    sites = [_site("s1", "store", "100", "500"), _site("s2", "store", "100", "100")]
+    assert detect_cross_site_deviation(sites, date(2026, 1, 1), date(2026, 1, 31)) == []

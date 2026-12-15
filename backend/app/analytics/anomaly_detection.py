@@ -240,3 +240,77 @@ def detect_drift(site_id: str, meter_id: str, readings: list[ReadingPoint]) -> l
         ],
         methodology_version=DRIFT_METHODOLOGY_VERSION,
     )]
+
+
+_CROSS_SITE_THRESHOLD_PCT = Decimal("40")
+CROSS_SITE_DEVIATION_METHODOLOGY_VERSION = "cross_site_deviation.v1"
+
+
+@dataclass
+class SiteConsumptionSummary:
+    site_id: str
+    site_type: str
+    area_m2: Decimal
+    total_consumption_kwh: Decimal
+    data_source_ids: list[str]
+
+
+# Note: `_median` is already defined above (Task 9's `detect_drift` needed it ahead of this
+# task — see Task 9's deviation note); it is not redefined here.
+
+
+def detect_cross_site_deviation(
+    sites: list[SiteConsumptionSummary], period_start: date, period_end: date,
+) -> list[AnomalyCandidate]:
+    """M3-1 'desvio entre unidades comparaveis': compares each site's kWh/m2 against the median
+    kWh/m2 of its whole same-`type` peer group (itself included) — matching M7-3's own rule
+    ("nunca uma loja com um hospital sem normalizacao explicita"). The median is computed over
+    the *whole* group, not "every other member excluding the subject": with a small group (e.g.
+    3 sites), excluding the subject can leave as few as 2 remaining peers, and averaging just 2
+    values is exactly as outlier-sensitive as a mean — defeating the reason median was chosen
+    over mean in the first place. A median that includes the subject stays robust to a single
+    outlier once the group has >=3 members (the outlier itself never becomes the median), which
+    is exactly the property this detector depends on. Requires at least 3 members of the same
+    type (comparing to only 1 or 2 total members leaves no meaningful baseline); `deviation_kwh`
+    is always `None` for this type: kWh/m2 is an intensity metric, not a kWh amount, so no dollar
+    impact is estimated for it in this phase (see ADR-0010)."""
+    by_type: dict[str, list[SiteConsumptionSummary]] = {}
+    for s in sites:
+        if s.area_m2 > 0:
+            by_type.setdefault(s.site_type, []).append(s)
+
+    candidates: list[AnomalyCandidate] = []
+    for site_type, group in by_type.items():
+        if len(group) < 3:
+            continue
+        group_intensities = [g.total_consumption_kwh / g.area_m2 for g in group]
+        peer_median = _median(group_intensities)
+        if peer_median == 0:
+            continue
+        for subject in group:
+            subject_intensity = subject.total_consumption_kwh / subject.area_m2
+            deviation_pct = _percent_deviation(peer_median, subject_intensity)
+            if abs(deviation_pct) < _CROSS_SITE_THRESHOLD_PCT:
+                continue
+            peers = [s for s in group if s.site_id != subject.site_id]
+            expected = peer_median.quantize(Decimal("0.0001"))
+            actual = subject_intensity.quantize(Decimal("0.0001"))
+            data_source_ids = subject.data_source_ids + [i for p in peers for i in p.data_source_ids]
+            candidates.append(AnomalyCandidate(
+                anomaly_type="cross_site_deviation", site_id=subject.site_id, meter_id=None,
+                period_start=period_start, period_end=period_end,
+                expected_value=expected, actual_value=actual, deviation_pct=deviation_pct,
+                deviation_kwh=None,
+                confidence=_scaled_confidence(deviation_pct, _CROSS_SITE_THRESHOLD_PCT),
+                notes=[f"mediana de {len(peers)} unidades do tipo {site_type!r} = {expected} "
+                       f"kWh/m2 no periodo {period_start.isoformat()} a {period_end.isoformat()}"],
+                data_source_ids=data_source_ids,
+                chart_points=[
+                    {"period": f"mediana de pares ({site_type})", "expected": str(expected),
+                     "actual": str(expected)},
+                    {"period": f"unidade {subject.site_id}", "expected": str(expected),
+                     "actual": str(actual)},
+                ],
+                methodology_version=CROSS_SITE_DEVIATION_METHODOLOGY_VERSION,
+            ))
+    return candidates
