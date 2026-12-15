@@ -492,3 +492,37 @@ async def list_savings_measurements(
         return {"is_empty": True, "savings_measurements": []}
     return {"is_empty": False,
             "savings_measurements": [_savings_measurement_to_dict(m) for m in rows]}
+
+
+@router.get("/action-plans/{action_plan_id}/measurement")
+async def get_measurement(
+    action_plan_id: uuid.UUID,
+    session: dict = Depends(require_permission("measurements.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    """Tela 19's single combined read: the latest baseline and the latest savings_measurement
+    for this action plan, side by side -- never merged into one number (M6-3's own acceptance
+    criterion). Independent of, and never overwritten by, this router's own `GET
+    /action-plans/{id}` `intervention_comparison` field."""
+    organization_id = uuid.UUID(session["organization_id"])
+    await _get_action_plan_or_404(db, organization_id, action_plan_id)
+
+    baseline = (await db.execute(
+        select(Baseline)
+        .where(Baseline.organization_id == organization_id, Baseline.action_plan_id == action_plan_id)
+        .order_by(Baseline.created_at.desc())
+    )).scalars().first()
+    measurement = (await db.execute(
+        select(SavingsMeasurement)
+        .where(SavingsMeasurement.organization_id == organization_id,
+               SavingsMeasurement.action_plan_id == action_plan_id)
+        .order_by(SavingsMeasurement.created_at.desc())
+    )).scalars().first()
+
+    return {
+        "action_plan_id": str(action_plan_id),
+        "baseline": _baseline_to_dict(baseline) if baseline is not None else None,
+        "savings_measurement": (
+            _savings_measurement_to_dict(measurement) if measurement is not None else None
+        ),
+    }
