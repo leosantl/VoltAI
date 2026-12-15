@@ -32,7 +32,7 @@ export function ScenarioSimulator({ siteId }: { siteId: string }) {
 
   return (
     <div>
-      <h2>Simulação de cenários</h2>
+      <h2>Simulador de redução de consumo noturno</h2>
       <label htmlFor="scenario-metric">Métrica</label>
       <select id="scenario-metric" value={metric}
               onChange={(e) => setMetric(e.target.value as "consumption" | "cost")}>
