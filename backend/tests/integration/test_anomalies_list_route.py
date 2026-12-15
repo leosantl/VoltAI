@@ -33,7 +33,7 @@ async def _insert_anomaly(org_id: str, **overrides) -> str:
     defaults = {
         "period_start": date(2026, 1, 10), "period_end": date(2026, 1, 10), "anomaly_type": "spike",
         "severity": "high", "confidence": 0.8, "methodology_version": "spike.v1",
-        "explanation_text": "teste",
+        "explanation_text": "teste", "status": "open",
     }
     defaults.update(overrides)
     async for session in tenant_scoped_session(org_id):
@@ -42,9 +42,9 @@ async def _insert_anomaly(org_id: str, **overrides) -> str:
             "RETURNING id"), {"o": org_id})).scalar()
         anomaly_id = (await session.execute(text(
             "INSERT INTO anomalies (organization_id, site_id, period_start, period_end, "
-            "anomaly_type, severity, confidence, methodology_version, explanation_text) "
+            "anomaly_type, severity, confidence, methodology_version, explanation_text, status) "
             "VALUES (:o, :s, :period_start, :period_end, :anomaly_type, :severity, :confidence, "
-            ":methodology_version, :explanation_text) RETURNING id"),
+            ":methodology_version, :explanation_text, :status) RETURNING id"),
             {"o": org_id, "s": site_id, **defaults})).scalar()
         await session.commit()
     return str(anomaly_id)
@@ -63,3 +63,21 @@ async def test_list_anomalies_returns_a_just_inserted_anomaly(monkeypatch):
     assert body["is_empty"] is False
     ids = {a["id"] for a in body["anomalies"]}
     assert anomaly_id in ids  # scoped to this specific inserted row, not an org-wide count
+
+
+@pytest.mark.asyncio
+async def test_list_anomalies_filters_by_severity_site_and_status(monkeypatch):
+    cookie, org_id = await _admin_cookie(monkeypatch)
+    high_id = await _insert_anomaly(org_id, severity="high")
+    low_id = await _insert_anomaly(org_id, severity="low")
+    resolved_id = await _insert_anomaly(org_id, severity="high", status="resolved")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        by_severity = await client.get("/anomalies?severity=high", cookies={COOKIE_NAME: cookie})
+        by_status = await client.get("/anomalies?status=resolved", cookies={COOKIE_NAME: cookie})
+
+    severity_ids = {a["id"] for a in by_severity.json()["anomalies"]}
+    assert high_id in severity_ids and resolved_id in severity_ids and low_id not in severity_ids
+
+    status_ids = {a["id"] for a in by_status.json()["anomalies"]}
+    assert resolved_id in status_ids and high_id not in status_ids and low_id not in status_ids
