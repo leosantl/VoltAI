@@ -191,3 +191,25 @@ async def start_action_plan(
         plan.started_at = datetime.now(timezone.utc)
     await db.commit()
     return _action_plan_to_dict(plan)
+
+
+@router.post("/action-plans/{action_plan_id}/complete")
+async def complete_action_plan(
+    action_plan_id: uuid.UUID,
+    session: dict = Depends(require_permission("action_plans.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    plan = await _get_action_plan_or_404(db, organization_id, action_plan_id)
+    if not is_legal_transition(plan.status, "completed"):
+        raise HTTPException(status_code=409,
+                             detail=f"cannot complete a plan in status {plan.status!r}")
+    plan.status = "completed"
+    plan.completed_at = datetime.now(timezone.utc)
+
+    recommendation = (await db.execute(
+        select(Recommendation).where(Recommendation.id == plan.recommendation_id)
+    )).scalar_one()
+    recommendation.status = "done"
+    await db.commit()
+    return _action_plan_to_dict(plan)
