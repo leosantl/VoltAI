@@ -1,6 +1,6 @@
 import uuid
 from decimal import Decimal
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -124,3 +124,24 @@ async def create_recommendation(
     db.add(recommendation)
     await db.commit()
     return _recommendation_to_dict(recommendation)
+
+
+@router.get("/recommendations")
+async def list_recommendations(
+    status_filter: str | None = Query(default=None, alias="status"),
+    site_id: uuid.UUID | None = None,
+    session: dict = Depends(require_permission("recommendations.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    query = select(Recommendation).where(Recommendation.organization_id == organization_id)
+    if status_filter is not None:
+        query = query.where(Recommendation.status == status_filter)
+    if site_id is not None:
+        query = query.where(Recommendation.site_id == site_id)
+    rows = (await db.execute(
+        query.order_by(Recommendation.priority_score.desc())
+    )).scalars().all()
+    if not rows:
+        return {"is_empty": True, "recommendations": []}
+    return {"is_empty": False, "recommendations": [_recommendation_to_dict(r) for r in rows]}
