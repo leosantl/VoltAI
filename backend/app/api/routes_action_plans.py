@@ -213,3 +213,24 @@ async def complete_action_plan(
     recommendation.status = "done"
     await db.commit()
     return _action_plan_to_dict(plan)
+
+
+@router.post("/action-plans/{action_plan_id}/cancel")
+async def cancel_action_plan(
+    action_plan_id: uuid.UUID,
+    session: dict = Depends(require_permission("action_plans.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    plan = await _get_action_plan_or_404(db, organization_id, action_plan_id)
+    if not is_legal_transition(plan.status, "cancelled"):
+        raise HTTPException(status_code=409,
+                             detail=f"cannot cancel a plan in status {plan.status!r}")
+    plan.status = "cancelled"
+
+    recommendation = (await db.execute(
+        select(Recommendation).where(Recommendation.id == plan.recommendation_id)
+    )).scalar_one()
+    recommendation.status = "approved"  # revert so it can be replanned
+    await db.commit()
+    return _action_plan_to_dict(plan)
