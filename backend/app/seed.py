@@ -34,6 +34,8 @@ PERMISSION_CATALOG = [
     ("action_plans.read", "View action plans, their status and before/after estimate"),
     ("action_plans.manage", "Create action plans and transition their status"),
     ("notifications.read", "View and acknowledge your own in-app notifications"),
+    ("measurements.read", "View energy baselines and estimated/verified savings measurements"),
+    ("measurements.manage", "Register a new baseline version or a savings measurement"),
 ]
 
 SYSTEM_ROLES = {
@@ -44,7 +46,8 @@ SYSTEM_ROLES = {
                   "dashboard.read", "anomalies.read", "anomalies.resolve",
                   "forecasts.read", "forecasts.simulate",
                   "recommendations.read", "recommendations.manage",
-                  "action_plans.read", "action_plans.manage", "notifications.read"],
+                  "action_plans.read", "action_plans.manage", "notifications.read",
+                  "measurements.read", "measurements.manage"],
     "facility_manager": ["users.view", "sites.write", "sites.read",
                           "meters.write", "meters.read",
                           "readings.write", "readings.read",
@@ -52,15 +55,18 @@ SYSTEM_ROLES = {
                           "dashboard.read", "anomalies.read", "anomalies.resolve",
                           "forecasts.read", "forecasts.simulate",
                           "recommendations.read", "recommendations.manage",
-                          "action_plans.read", "action_plans.manage", "notifications.read"],
+                          "action_plans.read", "action_plans.manage", "notifications.read",
+                          "measurements.read", "measurements.manage"],
     "auditor": ["users.view", "sites.read", "meters.read", "readings.read",
                 "bills.write", "bills.read", "bills.audit", "tariffs.read",
                 "dashboard.read", "anomalies.read", "forecasts.read",
-                "recommendations.read", "action_plans.read", "notifications.read"],
+                "recommendations.read", "action_plans.read", "notifications.read",
+                "measurements.read"],
     "executive_viewer": ["sites.read", "meters.read", "readings.read",
                           "bills.read", "tariffs.read",
                           "dashboard.read", "anomalies.read", "forecasts.read",
-                          "recommendations.read", "action_plans.read", "notifications.read"],
+                          "recommendations.read", "action_plans.read", "notifications.read",
+                          "measurements.read"],
 }
 
 
