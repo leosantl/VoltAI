@@ -18,3 +18,4 @@ from app.models.meter_reading import MeterReading  # noqa: F401
 from app.models.tariff import Tariff  # noqa: F401
 from app.models.energy_bill import EnergyBill  # noqa: F401
 from app.models.bill_line_item import BillLineItem  # noqa: F401
+from app.models.anomaly import Anomaly  # noqa: F401
