@@ -1,10 +1,12 @@
 // frontend/components/AnomalyDetail.tsx
 "use client";
 import { useEffect, useState } from "react";
-import { getAnomaly, investigateAnomaly, Anomaly } from "../lib/anomalies";
+import { getAnomaly, investigateAnomaly, resolveAnomaly, Anomaly } from "../lib/anomalies";
 
 export function AnomalyDetail({ anomalyId }: { anomalyId: string }) {
   const [anomaly, setAnomaly] = useState<Anomaly | null>(null);
+  const [causeNote, setCauseNote] = useState("");
+  const [resolveError, setResolveError] = useState<string | null>(null);
 
   useEffect(() => {
     getAnomaly(anomalyId).then(setAnomaly);
@@ -13,6 +15,20 @@ export function AnomalyDetail({ anomalyId }: { anomalyId: string }) {
   async function handleInvestigate() {
     const updated = await investigateAnomaly(anomalyId);
     setAnomaly(updated);
+  }
+
+  async function handleResolve() {
+    setResolveError(null);
+    if (!causeNote.trim()) {
+      setResolveError("Nota de causa é obrigatória para resolver uma anomalia.");
+      return;
+    }
+    try {
+      const updated = await resolveAnomaly(anomalyId, causeNote);
+      setAnomaly(updated);
+    } catch (err) {
+      setResolveError((err as Error).message);
+    }
   }
 
   if (!anomaly) return <p>Carregando...</p>;
@@ -53,6 +69,14 @@ export function AnomalyDetail({ anomalyId }: { anomalyId: string }) {
       </ul>
 
       <button type="button" onClick={handleInvestigate}>Marcar como investigando</button>
+
+      <div>
+        <label htmlFor="cause-note">Nota de causa</label>
+        <textarea id="cause-note" aria-label="Nota de causa" value={causeNote}
+                  onChange={(e) => setCauseNote(e.target.value)} />
+        <button type="button" onClick={handleResolve}>Resolver</button>
+        {resolveError && <p role="alert">{resolveError}</p>}
+      </div>
     </div>
   );
 }

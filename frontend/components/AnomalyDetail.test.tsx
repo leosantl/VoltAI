@@ -70,3 +70,36 @@ describe("AnomalyDetail — investigate action", () => {
     expect(await screen.findByText("investigating")).toBeInTheDocument();
   });
 });
+
+describe("AnomalyDetail — resolve action", () => {
+  it("blocks resolving with a blank cause note and never calls the API", async () => {
+    vi.spyOn(anomaliesApi, "getAnomaly").mockResolvedValue(mockAnomaly());
+    const resolveSpy = vi.spyOn(anomaliesApi, "resolveAnomaly");
+
+    render(<AnomalyDetail anomalyId="a1" />);
+    await waitFor(() => expect(screen.getByText("open")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Resolver" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/nota de causa é obrigatória/i);
+    expect(resolveSpy).not.toHaveBeenCalled();
+  });
+
+  it("resolves with a cause note and re-renders the resolved status", async () => {
+    vi.spyOn(anomaliesApi, "getAnomaly").mockResolvedValue(mockAnomaly());
+    const resolveSpy = vi.spyOn(anomaliesApi, "resolveAnomaly").mockResolvedValue(
+      mockAnomaly({ status: "resolved" })
+    );
+
+    render(<AnomalyDetail anomalyId="a1" />);
+    await waitFor(() => expect(screen.getByText("open")).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText("Nota de causa"), {
+      target: { value: "Vazamento de ar comprimido reparado." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Resolver" }));
+
+    await waitFor(() => expect(resolveSpy).toHaveBeenCalledWith("a1", "Vazamento de ar comprimido reparado."));
+    expect(await screen.findByText("resolved")).toBeInTheDocument();
+  });
+});
