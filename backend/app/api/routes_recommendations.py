@@ -185,3 +185,20 @@ async def approve_recommendation(
     recommendation.status = "approved"
     await db.commit()
     return _recommendation_to_dict(recommendation)
+
+
+@router.post("/recommendations/{recommendation_id}/reject")
+async def reject_recommendation(
+    recommendation_id: uuid.UUID,
+    session: dict = Depends(require_permission("recommendations.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    recommendation = await _get_recommendation_or_404(db, organization_id, recommendation_id)
+    if recommendation.status != "proposed":
+        raise HTTPException(status_code=409,
+                             detail=f"cannot reject a recommendation in status "
+                                    f"{recommendation.status!r}")
+    recommendation.status = "rejected"
+    await db.commit()
+    return _recommendation_to_dict(recommendation)
