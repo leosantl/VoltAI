@@ -98,3 +98,29 @@ def test_detect_night_consumption_ignores_daytime_readings_entirely():
     # Daytime spikes to 500 every day — never counted as "night consumption".
     readings = [_pt(f"d{i}", date(2026, 1, 1) + timedelta(days=i), 12, "500") for i in range(10)]
     assert detect_night_consumption("site-1", "meter-1", readings) == []
+
+
+from app.analytics.anomaly_detection import detect_drift
+
+
+def test_detect_drift_flags_a_sustained_level_shift_across_a_whole_window():
+    # 7 days at ~100, then 7 days at ~140 (40% sustained increase) — a level shift, not one spike.
+    readings = _series(date(2026, 1, 1), 14, lambda i, d: 140 if i >= 7 else 100)
+    candidates = detect_drift("site-1", "meter-1", readings)
+    assert len(candidates) == 1
+    c = candidates[0]
+    assert c.anomaly_type == "drift"
+    assert c.period_start == date(2026, 1, 8)
+    assert c.period_end == date(2026, 1, 14)
+    assert c.deviation_pct == Decimal("40.00")
+
+
+def test_detect_drift_does_not_flag_a_single_anomalous_day_inside_a_stable_window():
+    readings = _series(date(2026, 1, 1), 14, lambda i, d: 400 if i == 13 else 100)
+    # A single-day spike moves the recent 7-day mean only modestly; well under the 20% threshold.
+    assert detect_drift("site-1", "meter-1", readings) == []
+
+
+def test_detect_drift_requires_two_full_windows_of_history():
+    readings = _series(date(2026, 1, 1), 10, lambda i, d: 140 if i >= 7 else 100)
+    assert detect_drift("site-1", "meter-1", readings) == []

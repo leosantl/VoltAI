@@ -175,3 +175,68 @@ def detect_night_consumption(
             methodology_version=NIGHT_CONSUMPTION_METHODOLOGY_VERSION,
         ))
     return candidates
+
+
+_DRIFT_WINDOW_DAYS = 7
+_DRIFT_THRESHOLD_PCT = Decimal("20")
+DRIFT_METHODOLOGY_VERSION = "drift.v1"
+
+
+def _median(values: list[Decimal]) -> Decimal:
+    ordered = sorted(values)
+    n = len(ordered)
+    mid = n // 2
+    if n % 2 == 1:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2
+
+
+def detect_drift(site_id: str, meter_id: str, readings: list[ReadingPoint]) -> list[AnomalyCandidate]:
+    """M3-1 'mudanca brusca': compares the mean of the most recent `_DRIFT_WINDOW_DAYS` days
+    against the mean of the `_DRIFT_WINDOW_DAYS` days immediately before that — a *sustained*
+    level shift across a whole window, not a single anomalous day (that is `detect_spikes`'s
+    job). Requires at least 2x `_DRIFT_WINDOW_DAYS` of history; otherwise no opinion. Flags both
+    directions (a sustained drop can itself signal a metering fault), unlike `detect_spikes`/
+    `detect_night_consumption`, which only flag increases."""
+    daily = _daily_totals(readings)
+    ids_by_day = _ids_by_day(readings)
+    days = sorted(daily)
+    if len(days) < 2 * _DRIFT_WINDOW_DAYS:
+        return []
+    recent_days = days[-_DRIFT_WINDOW_DAYS:]
+    baseline_days = days[-2 * _DRIFT_WINDOW_DAYS:-_DRIFT_WINDOW_DAYS]
+    # Median, not mean, of each window: a single anomalous day inside an otherwise-stable
+    # window must never look like a sustained level shift (that is detect_spikes's job). A
+    # 7-sample mean is not robust to one outlier (one 4x day already moves a 7-day mean by
+    # >40%), so drift — unlike detect_spikes/detect_night_consumption's threshold check against
+    # a single day's own total — compares medians, which only move when *most* of the window
+    # has shifted.
+    baseline_mean = _median([daily[d] for d in baseline_days])
+    if baseline_mean == 0:
+        return []
+    recent_mean = _median([daily[d] for d in recent_days])
+    deviation_pct = _percent_deviation(baseline_mean, recent_mean)
+    if abs(deviation_pct) < _DRIFT_THRESHOLD_PCT:
+        return []
+    expected = baseline_mean.quantize(Decimal("0.001"))
+    actual = recent_mean.quantize(Decimal("0.001"))
+    data_source_ids = [rid for d in baseline_days + recent_days for rid in ids_by_day[d]]
+    return [AnomalyCandidate(
+        anomaly_type="drift", site_id=site_id, meter_id=meter_id,
+        period_start=recent_days[0], period_end=recent_days[-1],
+        expected_value=expected, actual_value=actual, deviation_pct=deviation_pct,
+        deviation_kwh=(recent_mean - baseline_mean).quantize(Decimal("0.001")),
+        confidence=_scaled_confidence(deviation_pct, _DRIFT_THRESHOLD_PCT),
+        notes=[f"baseline = media diaria dos {_DRIFT_WINDOW_DAYS} dias anteriores "
+               f"({baseline_days[0].isoformat()} a {baseline_days[-1].isoformat()}); "
+               f"periodo recente de mesmo tamanho de janela "
+               f"({recent_days[0].isoformat()} a {recent_days[-1].isoformat()})"],
+        data_source_ids=data_source_ids,
+        chart_points=[
+            {"period": f"baseline ({baseline_days[0].isoformat()} a {baseline_days[-1].isoformat()})",
+             "expected": str(expected), "actual": str(expected)},
+            {"period": f"recente ({recent_days[0].isoformat()} a {recent_days[-1].isoformat()})",
+             "expected": str(expected), "actual": str(actual)},
+        ],
+        methodology_version=DRIFT_METHODOLOGY_VERSION,
+    )]
