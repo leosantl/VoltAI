@@ -283,3 +283,44 @@ async def cancel_action_plan(
     recommendation.status = "approved"  # revert so it can be replanned
     await db.commit()
     return _action_plan_to_dict(plan)
+
+
+async def _site_id_for_action_plan(db: AsyncSession, plan: ActionPlan) -> uuid.UUID:
+    recommendation = (await db.execute(
+        select(Recommendation).where(Recommendation.id == plan.recommendation_id)
+    )).scalar_one()
+    return recommendation.site_id
+
+
+@router.post("/action-plans/{action_plan_id}/baselines", status_code=status.HTTP_201_CREATED)
+async def create_baseline(
+    action_plan_id: uuid.UUID,
+    session: dict = Depends(require_permission("measurements.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    """M6-1 manual recompute: always an INSERT of a new version row (baselines is append-only --
+    see app/models/baseline.py), never an UPDATE of an existing one."""
+    organization_id = uuid.UUID(session["organization_id"])
+    plan = await _get_action_plan_or_404(db, organization_id, action_plan_id)
+    site_id = await _site_id_for_action_plan(db, plan)
+
+    period_end = date.today()
+    period_start = period_end - relativedelta(months=BASELINE_WINDOW_MONTHS)
+    bill_values = await fetch_audited_bill_consumptions(
+        db, organization_id, site_id, period_start, period_end)
+    baseline_consumption = compute_baseline_consumption(bill_values)
+    if baseline_consumption is None:
+        raise HTTPException(
+            status_code=409,
+            detail="no audited energy_bills found for this site in the baseline window "
+                   f"({period_start.isoformat()} to {period_end.isoformat()})",
+        )
+
+    baseline = Baseline(
+        organization_id=organization_id, site_id=site_id, action_plan_id=plan.id,
+        method=DEFAULT_BASELINE_METHOD, period_start=period_start, period_end=period_end,
+        baseline_consumption=baseline_consumption,
+    )
+    db.add(baseline)
+    await db.commit()
+    return _baseline_to_dict(baseline)
