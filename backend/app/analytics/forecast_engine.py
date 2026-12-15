@@ -41,3 +41,19 @@ def _ols_trend(values: list[Decimal]) -> tuple[Decimal, Decimal]:
     slope = (n * sum_xy - sum_x * sum_y) / denom if denom != 0 else Decimal("0")
     intercept = (sum_y - slope * sum_x) / n
     return slope, intercept
+
+
+def _seasonal_offsets(
+    periods: list[str], trend_fitted: list[Decimal], values: list[Decimal],
+) -> dict[int, Decimal]:
+    """Average residual (actual - trend) per calendar month-of-year (1-12) — the additive
+    seasonal component. A calendar month with zero historical occurrences simply has no entry;
+    callers treat a missing key as a zero seasonal effect, never a guessed one."""
+    residuals_by_month: dict[int, list[Decimal]] = {}
+    for period, fitted, actual in zip(periods, trend_fitted, values):
+        month_num = int(period[5:7])
+        residuals_by_month.setdefault(month_num, []).append(actual - fitted)
+    return {
+        month_num: sum(residuals, Decimal("0")) / len(residuals)
+        for month_num, residuals in residuals_by_month.items()
+    }
