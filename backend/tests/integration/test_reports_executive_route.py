@@ -2,42 +2,41 @@ import uuid
 import pytest
 from fakeredis.aioredis import FakeRedis
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import text
 from app.auth import dependencies
 from app.auth.cookies import COOKIE_NAME, sign_session_id
 from app.auth.session import SessionStore
 from app.db import AsyncSessionLocal
 from app.main import app
-from app.models.membership import Membership
-from app.models.organization import Organization
-from app.models.role import Role
-from app.models.user import User
 from tests.integration.test_dashboard_executive_route import _seed_site_with_bill
 from tests.integration.test_meters_route_create import _admin_cookie
 
 
 async def _admin_cookie_for_a_brand_new_org(monkeypatch):
-    # The shared demo org (used by `_admin_cookie`) accumulates audited bills across the whole
-    # test suite's history (and, in this phase, across sibling work streams running in
-    # parallel against the same database) -- it can never be asserted empty. A dedicated,
-    # never-before-seen organization is the only reliable way to assert a true "no data yet"
-    # response.
+    # The shared demo org (used by `_admin_cookie`) accumulates audited bills/audit_logs rows
+    # across the whole test suite's history (and, in this phase, across sibling work streams
+    # running in parallel against the same database) -- it can never be asserted empty. A
+    # dedicated, never-before-seen organization is the only reliable way to assert a true
+    # "no data yet" response. Rows are inserted with raw SQL (not the ORM) for the same reason
+    # `_seed_site_with_bill` in test_dashboard_executive_route.py does: the audit interceptor
+    # hooks the ORM session's flush, so an ORM `session.add(Membership(...))` here would itself
+    # create an audit_logs row for the brand new org, defeating the "empty" assertion.
     suffix = uuid.uuid4()
     async with AsyncSessionLocal() as session:
-        org_admin_role = (await session.execute(
-            select(Role).where(Role.name == "org_admin", Role.organization_id.is_(None))
-        )).scalar_one()
-        org = Organization(name=f"Reports Executive Empty Org {suffix}", status="active")
-        session.add(org)
-        await session.flush()
-        user = User(email=f"reports-exec-empty-{suffix}@example.com", full_name="Empty Org Admin",
-                    status="active")
-        session.add(user)
-        await session.flush()
-        session.add(Membership(organization_id=org.id, user_id=user.id, role_id=org_admin_role.id,
-                                status="active"))
+        org_admin_role_id = (await session.execute(text(
+            "SELECT id FROM roles WHERE name = 'org_admin' AND organization_id IS NULL"
+        ))).scalar_one()
+        org_id = (await session.execute(text(
+            "INSERT INTO organizations (name, status) VALUES (:n, 'active') RETURNING id"),
+            {"n": f"Reports Empty Org {suffix}"})).scalar()
+        user_id = (await session.execute(text(
+            "INSERT INTO users (email, full_name, status) VALUES (:e, :f, 'active') RETURNING id"),
+            {"e": f"reports-empty-{suffix}@example.com", "f": "Empty Org Admin"})).scalar()
+        await session.execute(text(
+            "INSERT INTO memberships (organization_id, user_id, role_id, status) "
+            "VALUES (:o, :u, :r, 'active')"),
+            {"o": org_id, "u": user_id, "r": org_admin_role_id})
         await session.commit()
-        org_id, user_id = org.id, user.id
 
     fake = FakeRedis()
     monkeypatch.setattr(dependencies, "get_redis", lambda: fake)
