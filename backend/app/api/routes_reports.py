@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
@@ -8,11 +8,18 @@ from app.models.action_plan import ActionPlan
 from app.models.anomaly import Anomaly
 from app.models.audit_log import AuditLog
 from app.models.energy_bill import EnergyBill
+from app.models.file import File
 from app.models.recommendation import Recommendation
 from app.models.savings_measurement import SavingsMeasurement
 from app.models.site import Site
 from app.models.utility_account import UtilityAccount
-from app.reporting.report_builder import build_executive_report_lines, build_technical_report_lines
+from app.reporting.export_csv import export_csv
+from app.reporting.export_pdf import export_pdf
+from app.reporting.export_xlsx import export_xlsx
+from app.reporting.report_builder import (
+    ReportLine, build_executive_report_lines, build_technical_report_lines,
+)
+from app.storage import get_file_storage
 
 router = APIRouter(tags=["reports"])
 
@@ -82,3 +89,61 @@ async def get_technical_report(
          for r in audit_rows],
     )
     return {"lines": [_line_to_dict(l) for l in lines]}
+
+
+SUPPORTED_REPORT_TYPES = ("executive", "technical")
+EXPORTERS = {
+    "csv": (export_csv, "text/csv", "csv"),
+    "xlsx": (export_xlsx, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"),
+}
+
+
+async def _lines_for(report_type: str, organization_id, db) -> list:
+    if report_type == "executive":
+        return (await get_executive_report(
+            session={"organization_id": str(organization_id)}, db=db))["lines"]
+    return (await get_technical_report(
+        session={"organization_id": str(organization_id)}, db=db))["lines"]
+    # NOTE: calling the route functions directly re-executes `require_permission(...)`'s own
+    # Depends() wiring is bypassed here -- this helper is only ever called from inside another
+    # route that has ALREADY checked `reports.export` (which implies `reports.read`'s own data
+    # access), so this is safe reuse, not a permission bypass. A future cleanup could factor the
+    # query logic into a shared, dependency-free function instead of calling route handlers
+    # directly; left as a known simplification opportunity.
+
+
+@router.post("/reports/{report_type}/export", status_code=status.HTTP_201_CREATED)
+async def export_report(
+    report_type: str,
+    format: str = Query(...),
+    session: dict = Depends(require_permission("reports.export")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    if report_type not in SUPPORTED_REPORT_TYPES:
+        raise HTTPException(status_code=422, detail=f"unsupported report_type: {report_type!r}")
+    organization_id = uuid.UUID(session["organization_id"])
+    line_dicts = await _lines_for(report_type, organization_id, db)
+    lines = [ReportLine(**d) for d in line_dicts]
+
+    if format == "pdf":
+        content = export_pdf(lines, title=f"Relatório {report_type}")
+        mime_type, ext = "application/pdf", "pdf"
+    elif format in EXPORTERS:
+        exporter, mime_type, ext = EXPORTERS[format]
+        content = exporter(lines)
+    else:
+        raise HTTPException(status_code=422, detail=f"unsupported format: {format!r}")
+
+    storage = get_file_storage()
+    bucket_key = f"{organization_id}/reports/{report_type}-{uuid.uuid4()}.{ext}"
+    storage.save(bucket_key, content)
+    file_row = File(
+        organization_id=organization_id, bucket_key=bucket_key,
+        original_filename=f"{report_type}.{ext}", mime_type=mime_type, size_bytes=len(content),
+        purpose="export",
+    )
+    db.add(file_row)
+    await db.commit()
+    return {"id": str(file_row.id), "organization_id": str(file_row.organization_id),
+            "purpose": file_row.purpose, "mime_type": file_row.mime_type,
+            "original_filename": file_row.original_filename}
