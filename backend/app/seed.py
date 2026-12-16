@@ -161,6 +161,38 @@ async def seed_demo_org(session: AsyncSession) -> None:
     await session.flush()
 
 
+PLATFORM_ADMIN_EMAIL = "platform-admin@voltai.internal"
+
+
+async def seed_platform_org(session: AsyncSession) -> None:
+    org = (await session.execute(
+        select(Organization).where(Organization.is_platform.is_(True)))).scalar_one_or_none()
+    if org is None:
+        org = Organization(name="VoltAI Platform", status="active", is_platform=True)
+        session.add(org)
+        await session.flush()
+
+    user = (await session.execute(
+        select(User).where(User.email == PLATFORM_ADMIN_EMAIL))).scalar_one_or_none()
+    if user is None:
+        user = User(email=PLATFORM_ADMIN_EMAIL, full_name="VoltAI Platform Admin", status="active")
+        session.add(user)
+        await session.flush()
+
+    platform_admin_role = (await session.execute(
+        select(Role).where(Role.name == "platform_admin", Role.organization_id.is_(None))
+    )).scalar_one()
+
+    membership = (await session.execute(
+        select(Membership).where(Membership.organization_id == org.id, Membership.user_id == user.id)
+    )).scalar_one_or_none()
+    if membership is None:
+        session.add(Membership(organization_id=org.id, user_id=user.id,
+                                role_id=platform_admin_role.id, status="active"))
+    await session.flush()
+
+
 async def seed_all(session: AsyncSession) -> None:
     await seed_permissions_and_system_roles(session)
     await seed_demo_org(session)
+    await seed_platform_org(session)
