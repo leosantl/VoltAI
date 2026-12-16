@@ -137,3 +137,35 @@ async def test_integration_connection(
     except ConnectorError as err:
         return {"status": "down", "error_code": err.code, "message": err.message}
     return {"status": health.status, "error_code": health.error_code, "message": health.message}
+
+
+@router.patch("/integrations/{integration_id}/activate")
+async def activate_integration(
+    integration_id: uuid.UUID,
+    session: dict = Depends(require_permission("integrations.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    """M8-2's own acceptance criterion ('teste de conexão antes de ativar') is enforced by
+    calling health_check() right now, every time -- never by trusting a separately-cached result
+    from a prior POST .../test-connection call, so a config edited between the two calls can
+    never be activated on stale evidence."""
+    organization_id = uuid.UUID(session["organization_id"])
+    integration = await _get_org_integration_or_404(db, integration_id, organization_id)
+    connector = connector_factory(integration)
+    try:
+        health = await connector.health_check()
+    except ConnectorError as err:
+        integration.status = "error"
+        await db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail=f"connection test failed ({err.code}): {err.message}")
+    if health.status != "healthy":
+        integration.status = "error"
+        await db.commit()
+        raise HTTPException(
+            status_code=409,
+            detail=f"connection test failed ({health.error_code}): {health.message}")
+    integration.status = "active"
+    await db.commit()
+    return _integration_to_dict(integration)
