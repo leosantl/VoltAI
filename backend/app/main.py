@@ -16,6 +16,13 @@ from app.api.routes_notifications import router as notifications_router
 from app.api.routes_recommendations import router as recommendations_router
 from app.api.routes_action_plans import router as action_plans_router
 from app.api.routes_integrations import router as integrations_router
+from app.api.routes_feature_flags import router as feature_flags_router
+from app.api.routes_roles import router as roles_router
+from app.api.routes_organizations import router as organizations_router
+from app.api.routes_audit import router as audit_router
+from app.api.routes_benchmarking import router as benchmarking_router
+from app.api.routes_reports import router as reports_router
+from app.api.routes_platform import router as platform_router
 
 
 def create_app() -> FastAPI:
@@ -37,6 +44,13 @@ def create_app() -> FastAPI:
     application.include_router(recommendations_router)
     application.include_router(action_plans_router)
     application.include_router(integrations_router)
+    application.include_router(feature_flags_router)
+    application.include_router(roles_router)
+    application.include_router(organizations_router)
+    application.include_router(audit_router)
+    application.include_router(benchmarking_router)
+    application.include_router(reports_router)
+    application.include_router(platform_router)
     return application
 
 
