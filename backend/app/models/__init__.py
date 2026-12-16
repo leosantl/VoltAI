@@ -26,3 +26,4 @@ from app.models.action_plan import ActionPlan  # noqa: F401
 from app.models.baseline import Baseline  # noqa: F401
 from app.models.savings_measurement import SavingsMeasurement  # noqa: F401
 from app.models.integration import Integration  # noqa: F401
+from app.models.notification_preference import NotificationPreference  # noqa: F401
