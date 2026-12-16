@@ -40,3 +40,20 @@ async def get_db_for_session(session: dict = Depends(get_current_session)) -> As
 from app.audit.interceptor import register_audit_interceptor
 
 register_audit_interceptor(AppSessionLocal)
+
+
+PLATFORM_ROLE_DATABASE_URL = settings.database_url.replace("voltai:voltai@", "voltai_platform:voltai_platform@")
+platform_engine = create_async_engine(PLATFORM_ROLE_DATABASE_URL, pool_pre_ping=True)
+PlatformSessionLocal = async_sessionmaker(platform_engine, expire_on_commit=False)
+
+
+async def platform_scoped_session() -> AsyncGenerator[AsyncSession, None]:
+    """M10-3 (ADR-0023): the ONLY session factory in this codebase that bypasses RLS, used
+    exclusively by `routes_platform.py`. Never set `app.current_org` here -- voltai_platform's
+    BYPASSRLS attribute means every query already sees every organization's rows regardless."""
+    async with PlatformSessionLocal() as session:
+        async with session.begin():
+            yield session
+
+
+register_audit_interceptor(PlatformSessionLocal)
