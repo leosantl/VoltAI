@@ -10,9 +10,8 @@ from sqlalchemy import select
 from app.analytics.heartbeat import is_integration_stale
 from app.analytics.reading_validation import validate_reading_quality
 from app.db import tenant_scoped_session
-from app.integrations.base import Connector, ConnectorError
-from app.integrations.modbus_tcp import ModbusTCPConnector
-from app.integrations.mqtt import MQTTConnector
+from app.integrations.base import ConnectorError
+from app.integrations.factory import build_connector  # noqa: F401 -- re-exported for scripts/run_integration_polling.py
 from app.models.integration import Integration
 from app.models.membership import Membership
 from app.models.meter_reading import MeterReading
@@ -20,18 +19,6 @@ from app.models.notification import Notification
 from app.models.role import Role
 
 INTEGRATION_DOWN_NOTIFICATION_TYPE = "integration_down"
-
-
-def build_connector(integration: Integration, client) -> Connector:
-    """Factory: the real caller (a future real-transport wiring) passes a real pymodbus/
-    paho-mqtt-backed client; every test either bypasses this entirely with its own
-    `connector_factory` override (preferred, see `poll_integrations_for_organization` below) or
-    passes a fake client here. This function itself never constructs a network client."""
-    if integration.type == "modbus_tcp":
-        return ModbusTCPConnector(client, integration.config.get("registers", []))
-    if integration.type == "mqtt":
-        return MQTTConnector(client, integration.config.get("topic_map", {}))
-    raise ValueError(f"unsupported integration type: {integration.type!r}")
 
 
 async def _org_admin_user_ids(session, organization_id) -> list:
