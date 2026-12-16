@@ -1,11 +1,27 @@
 // frontend/app/integrations/page.tsx
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getMyFeatureFlags } from "../../lib/featureFlags";
 import { IntegrationForm } from "../../components/IntegrationForm";
 import { IntegrationsList } from "../../components/IntegrationsList";
 
 export default function IntegrationsPage() {
   const [refreshKey, setRefreshKey] = useState(0);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    getMyFeatureFlags().then((r) => setEnabled(r.flags.m8_iot_integration_hub ?? true));
+  }, []);
+
+  if (enabled === null) return <main><p>Carregando...</p></main>;
+  if (!enabled) {
+    return (
+      <main>
+        <h1>Integrações e fontes de dados</h1>
+        <p>Módulo desabilitado para esta organização. Fale com o administrador da VoltAI.</p>
+      </main>
+    );
+  }
 
   return (
     <main>
