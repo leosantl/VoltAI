@@ -27,3 +27,4 @@ from app.models.baseline import Baseline  # noqa: F401
 from app.models.savings_measurement import SavingsMeasurement  # noqa: F401
 from app.models.integration import Integration  # noqa: F401
 from app.models.notification_preference import NotificationPreference  # noqa: F401
+from app.models.feature_flag import FeatureFlag  # noqa: F401
