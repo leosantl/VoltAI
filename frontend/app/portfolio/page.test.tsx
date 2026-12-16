@@ -10,4 +10,11 @@ describe("PortfolioPage", () => {
     render(<PortfolioPage />);
     expect(await screen.findByText(/nenhuma unidade cadastrada/i)).toBeInTheDocument();
   });
+
+  it("also renders the benchmarking panel (M7-3 has no dedicated tela -- Assumption 2)", async () => {
+    const benchmarkingApi = await import("../../lib/benchmarking");
+    vi.spyOn(benchmarkingApi, "getBenchmarking").mockResolvedValue({ groups: [], excluded: [] });
+    render(<PortfolioPage />);
+    expect(await screen.findByText(/benchmarking interno/i)).toBeInTheDocument();
+  });
 });
