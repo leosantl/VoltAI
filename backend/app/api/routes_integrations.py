@@ -63,3 +63,19 @@ async def list_integrations(
     if not rows:
         return {"is_empty": True, "integrations": []}
     return {"is_empty": False, "integrations": [_integration_to_dict(i) for i in rows]}
+
+
+@router.get("/integrations/{integration_id}")
+async def get_integration(
+    integration_id: uuid.UUID,
+    session: dict = Depends(require_permission("integrations.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    integration = (await db.execute(
+        select(Integration).where(Integration.id == integration_id,
+                                   Integration.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if integration is None:
+        raise HTTPException(status_code=404, detail="integration not found")
+    return _integration_to_dict(integration)
