@@ -27,6 +27,7 @@ def _notification_to_dict(n: Notification) -> dict:
 @router.get("/notifications")
 async def list_notifications(
     status_filter: str | None = Query(default=None, alias="status"),
+    include_muted: bool = Query(default=False),
     session: dict = Depends(require_permission("notifications.read")),
     db: AsyncSession = Depends(get_db_for_session),
 ):
@@ -36,6 +37,14 @@ async def list_notifications(
         Notification.organization_id == organization_id, Notification.user_id == user_id)
     if status_filter is not None:
         query = query.where(Notification.status == status_filter)
+    if not include_muted:
+        pref = (await db.execute(
+            select(NotificationPreference).where(
+                NotificationPreference.organization_id == organization_id,
+                NotificationPreference.user_id == user_id)
+        )).scalar_one_or_none()
+        if pref and pref.muted_severities:
+            query = query.where(Notification.severity.notin_(pref.muted_severities))
     rows = (await db.execute(query.order_by(Notification.created_at.desc()))).scalars().all()
     if not rows:
         return {"is_empty": True, "notifications": []}
