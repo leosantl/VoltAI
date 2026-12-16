@@ -137,8 +137,12 @@ async def test_job_creates_an_integration_down_notification_for_a_never_heartbea
 
     assert result["notifications_created"] == 1
     async for session in tenant_scoped_session(ctx["org_id"]):
+        # notify_critical (Task 32/ADR-0024) now writes one in_app row AND one email row per
+        # recipient for every critical notification -- query the in_app row specifically, since
+        # that is the one the rest of this assertion (and the UI) cares about.
         notif = (await session.execute(text(
-            "SELECT type, severity, status FROM notifications WHERE related_entity_id = :i"),
+            "SELECT type, severity, status FROM notifications "
+            "WHERE related_entity_id = :i AND channel = 'in_app'"),
             {"i": ctx["integration_id"]})).one()
     assert notif.type == "integration_down"
     assert notif.severity == "critical"
@@ -191,3 +195,25 @@ async def test_job_ignores_an_inactive_integration_entirely():
     result = await poll_integrations_for_organization(
         org_id, connector_factory=lambda integration: FakeConnector([]))
     assert result == {"polled": 0, "readings_written": 0, "notifications_created": 0}
+
+
+@pytest.mark.asyncio
+async def test_integration_down_notification_also_gets_an_email_row(monkeypatch):
+    from app.jobs import integration_polling
+    from app.notifications.email_sender import LogEmailSender
+
+    sender = LogEmailSender()
+    monkeypatch.setattr(integration_polling, "_email_sender", sender)
+
+    ctx = await _setup_active_integration()
+    result = await poll_integrations_for_organization(
+        ctx["org_id"], connector_factory=lambda integration: FakeConnector([]))
+    assert result["notifications_created"] == 1
+
+    async for session in tenant_scoped_session(ctx["org_id"]):
+        rows = (await session.execute(
+            select(Notification).where(Notification.type == "integration_down")
+        )).scalars().all()
+    channels = {r.channel for r in rows}
+    assert channels == {"in_app", "email"}
+    assert len(sender.sent) >= 1

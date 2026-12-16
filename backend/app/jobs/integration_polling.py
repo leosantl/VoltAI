@@ -17,21 +17,29 @@ from app.models.membership import Membership
 from app.models.meter_reading import MeterReading
 from app.models.notification import Notification
 from app.models.role import Role
+from app.models.user import User
+from app.notifications.dispatch import notify_critical
+from app.notifications.email_sender import LogEmailSender
 
 INTEGRATION_DOWN_NOTIFICATION_TYPE = "integration_down"
 
+_email_sender = LogEmailSender()  # module-level singleton; tests monkeypatch this attribute,
+# mirroring connector_factory's own "looked up by name at call time" pattern.
 
-async def _org_admin_user_ids(session, organization_id) -> list:
+
+async def _org_admin_recipients(session, organization_id) -> list[tuple]:
     """Assumption 4: `integrations` has no owner_user_id column, so the recipient population is
     every active org_admin membership -- the same population integrations.manage is restricted
-    to (Assumption 6)."""
+    to (Assumption 6). Returns (user_id, user_email) pairs -- notify_critical needs the email to
+    drive the email-channel stand-in (ADR-0024)."""
     rows = (await session.execute(
-        select(Membership.user_id)
+        select(Membership.user_id, User.email)
         .join(Role, Role.id == Membership.role_id)
+        .join(User, User.id == Membership.user_id)
         .where(Membership.organization_id == organization_id, Role.name == "org_admin",
                Membership.status == "active")
-    )).scalars().all()
-    return rows
+    )).all()
+    return [(row.user_id, row.email) for row in rows]
 
 
 async def _notify_integration_down(session, integration: Integration) -> bool:
@@ -47,17 +55,17 @@ async def _notify_integration_down(session, integration: Integration) -> bool:
     )).first()
     if existing is not None:
         return False
-    recipients = await _org_admin_user_ids(session, integration.organization_id)
-    for user_id in recipients:
-        session.add(Notification(
-            organization_id=integration.organization_id, user_id=user_id,
-            type=INTEGRATION_DOWN_NOTIFICATION_TYPE, severity="critical",
+    recipients = await _org_admin_recipients(session, integration.organization_id)
+    for user_id, user_email in recipients:
+        await notify_critical(
+            session, email_sender=_email_sender, organization_id=integration.organization_id,
+            user_id=user_id, user_email=user_email,
+            type_=INTEGRATION_DOWN_NOTIFICATION_TYPE,
             title="Integração sem comunicação",
             body=f"A integração '{integration.name}' está sem leituras há mais que o intervalo "
                  f"esperado.",
             related_entity_type="integrations", related_entity_id=integration.id,
-            channel="in_app", status="sent",
-        ))
+        )
     return True
 
 
