@@ -22,9 +22,12 @@ class Meter(Base):
         UUID(as_uuid=True), ForeignKey("sites.id"), nullable=False)
     utility_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("utility_accounts.id"), nullable=True)
-    # No FK yet: the `integrations` table doesn't exist until Fase 10 (IoT & Integration Hub).
-    # Adding `ForeignKey("integrations.id")` later is an additive migration, not a breaking one.
-    integration_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # FK added in Fase 10 (0052_add_meters_integration_id_fk) now that `integrations` exists --
+    # exactly the additive, non-breaking migration this column's own original Fase 3 comment
+    # predicted. Nullable stays unchanged: a meter fed by invoice/spreadsheet data (no IoT at all)
+    # is still the default, fully-supported path (M8-4).
+    integration_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("integrations.id"), nullable=True)
     serial_number: Mapped[str] = mapped_column(nullable=False)
     meter_type: Mapped[str] = mapped_column(nullable=False, server_default="submeter")
     unit: Mapped[str] = mapped_column(nullable=False, server_default="kWh")
