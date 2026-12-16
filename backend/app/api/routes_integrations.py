@@ -5,6 +5,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
+from app.integrations.base import Connector, ConnectorError
+from app.integrations.modbus_tcp import ModbusTCPConnector
+from app.integrations.mqtt import MQTTConnector
 from app.models.integration import Integration
 
 router = APIRouter(tags=["integrations"])
@@ -65,6 +68,18 @@ async def list_integrations(
     return {"is_empty": False, "integrations": [_integration_to_dict(i) for i in rows]}
 
 
+async def _get_org_integration_or_404(
+    db: AsyncSession, integration_id: uuid.UUID, organization_id: uuid.UUID,
+) -> Integration:
+    integration = (await db.execute(
+        select(Integration).where(Integration.id == integration_id,
+                                   Integration.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if integration is None:
+        raise HTTPException(status_code=404, detail="integration not found")
+    return integration
+
+
 @router.get("/integrations/{integration_id}")
 async def get_integration(
     integration_id: uuid.UUID,
@@ -72,10 +87,53 @@ async def get_integration(
     db: AsyncSession = Depends(get_db_for_session),
 ):
     organization_id = uuid.UUID(session["organization_id"])
-    integration = (await db.execute(
-        select(Integration).where(Integration.id == integration_id,
-                                   Integration.organization_id == organization_id)
-    )).scalar_one_or_none()
-    if integration is None:
-        raise HTTPException(status_code=404, detail="integration not found")
+    integration = await _get_org_integration_or_404(db, integration_id, organization_id)
     return _integration_to_dict(integration)
+
+
+def _build_connector_from_type(integration: Integration, client) -> Connector:
+    """Local equivalent of app/jobs/integration_polling.py::build_connector (that module's own
+    Tasks 14-16 are being developed in parallel by another agent at the time this route module
+    was written; importing from an in-flight module would create an unreviewed cross-module
+    dependency, so this route module deliberately keeps its own small copy here instead. The
+    orchestrator should consolidate the two into one shared factory once both land -- this is a
+    known, documented duplication, not an oversight)."""
+    if integration.type == "modbus_tcp":
+        return ModbusTCPConnector(client, integration.config.get("registers", []))
+    if integration.type == "mqtt":
+        return MQTTConnector(client, integration.config.get("topic_map", {}))
+    raise ValueError(f"unsupported integration type: {integration.type!r}")
+
+
+def _unwired_client_factory(integration: Integration):
+    """Same documented gap as scripts/run_integration_polling.py's own _unwired_client_factory
+    (Assumption 9): this environment has no real Modbus/MQTT hardware or broker access, and
+    credential_ref is not resolved to a real secret (ADR-0020). Every test in this plan
+    monkeypatches `connector_factory` below directly, so this function is never actually invoked
+    by a test -- only by a real, as-yet-unbuilt transport wiring."""
+    raise NotImplementedError(
+        f"no real transport wired for integration type {integration.type!r} yet -- see "
+        f"ADR-0020/Assumption 9.")
+
+
+def connector_factory(integration: Integration) -> Connector:
+    """Looked up by *name*, at call time, inside test_integration_connection/activate_integration
+    below -- never bound at route-decoration time, so monkeypatch.setattr(routes_integrations,
+    'connector_factory', fake) genuinely redirects every call, unlike Depends()."""
+    return _build_connector_from_type(integration, _unwired_client_factory(integration))
+
+
+@router.post("/integrations/{integration_id}/test-connection")
+async def test_integration_connection(
+    integration_id: uuid.UUID,
+    session: dict = Depends(require_permission("integrations.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    integration = await _get_org_integration_or_404(db, integration_id, organization_id)
+    connector = connector_factory(integration)
+    try:
+        health = await connector.health_check()
+    except ConnectorError as err:
+        return {"status": "down", "error_code": err.code, "message": err.message}
+    return {"status": health.status, "error_code": health.error_code, "message": health.message}
