@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
 from app.models.membership import Membership
+from app.models.role import Role
+from app.models.user import User
 
 router = APIRouter(tags=["memberships"])
 
@@ -21,9 +23,17 @@ async def list_memberships(
     # belt-and-suspenders, not the only protection.
     organization_id = uuid.UUID(session["organization_id"])
     rows = (await db.execute(
-        select(Membership).where(Membership.organization_id == organization_id)
-    )).scalars().all()
-    return [{"id": str(m.id), "user_id": str(m.user_id), "status": m.status} for m in rows]
+        select(Membership, User.email, User.full_name, Role.name)
+        .join(User, User.id == Membership.user_id)
+        .join(Role, Role.id == Membership.role_id)
+        .where(Membership.organization_id == organization_id)
+    )).all()
+    return [
+        {"id": str(m.id), "user_id": str(m.user_id), "user_email": email,
+         "user_full_name": full_name, "role_id": str(m.role_id), "role_name": role_name,
+         "status": m.status}
+        for m, email, full_name, role_name in rows
+    ]
 
 
 class CreateMembershipRequest(BaseModel):
