@@ -19,23 +19,26 @@ async def test_disabling_m8_blocks_list_and_create_integrations_endpoints(monkey
             {"o": org_id})
         await db.commit()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        list_resp = await client.get("/integrations", cookies={COOKIE_NAME: cookie})
-        create_resp = await client.post(
-            "/integrations", json={"type": "modbus_tcp", "name": "Gateway"},
-            cookies={COOKIE_NAME: cookie})
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            list_resp = await client.get("/integrations", cookies={COOKIE_NAME: cookie})
+            create_resp = await client.post(
+                "/integrations", json={"type": "modbus_tcp", "name": "Gateway"},
+                cookies={COOKIE_NAME: cookie})
 
-    assert list_resp.status_code == 403
-    assert create_resp.status_code == 403
-
-    # Cleanup: _admin_cookie reuses the shared demo organization seeded by app.seed.seed_all,
-    # so leaving this flag disabled would leak into every other test/suite run against it --
-    # restore the fail-open default explicitly rather than relying on test ordering.
-    async for db in tenant_scoped_session(org_id):
-        await db.execute(text(
-            "DELETE FROM feature_flags WHERE organization_id = :o AND module_key = "
-            "'m8_iot_integration_hub'"), {"o": org_id})
-        await db.commit()
+        assert list_resp.status_code == 403
+        assert create_resp.status_code == 403
+    finally:
+        # Cleanup: _admin_cookie reuses the shared demo organization seeded by app.seed.seed_all,
+        # so leaving this flag disabled would leak into every other test/suite run against it --
+        # restore the fail-open default explicitly rather than relying on test ordering. This runs
+        # even if an assertion above fails, so a broken test never permanently disables the demo
+        # org's m8_iot_integration_hub flag for every other test that reuses it.
+        async for db in tenant_scoped_session(org_id):
+            await db.execute(text(
+                "DELETE FROM feature_flags WHERE organization_id = :o AND module_key = "
+                "'m8_iot_integration_hub'"), {"o": org_id})
+            await db.commit()
 
 
 @pytest.mark.asyncio

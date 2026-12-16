@@ -17,18 +17,31 @@ async def test_platform_admin_can_disable_a_module_for_any_organization(monkeypa
     _, target_org_id = await _admin_cookie(monkeypatch)
     platform_cookie = await _platform_admin_cookie(monkeypatch)
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        patch_resp = await client.patch(
-            "/platform/feature-flags",
-            json={"organization_id": target_org_id, "module_key": "m8_iot_integration_hub",
-                  "enabled": False},
-            cookies={COOKIE_NAME: platform_cookie})
-        get_resp = await client.get(
-            f"/platform/feature-flags?organization_id={target_org_id}",
-            cookies={COOKIE_NAME: platform_cookie})
-    assert patch_resp.status_code == 200
-    flags = {f["module_key"]: f["enabled"] for f in get_resp.json()["flags"]}
-    assert flags["m8_iot_integration_hub"] is False
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            patch_resp = await client.patch(
+                "/platform/feature-flags",
+                json={"organization_id": target_org_id, "module_key": "m8_iot_integration_hub",
+                      "enabled": False},
+                cookies={COOKIE_NAME: platform_cookie})
+            get_resp = await client.get(
+                f"/platform/feature-flags?organization_id={target_org_id}",
+                cookies={COOKIE_NAME: platform_cookie})
+        assert patch_resp.status_code == 200
+        flags = {f["module_key"]: f["enabled"] for f in get_resp.json()["flags"]}
+        assert flags["m8_iot_integration_hub"] is False
+    finally:
+        # Cleanup: `_admin_cookie` reuses the shared demo organization seeded by
+        # app.seed.seed_all, so leaving this flag disabled would leak into every other test/suite
+        # run that reuses it (e.g. the Fase 10 /integrations route tests, which assume the
+        # default fail-open "enabled"). Restore it explicitly, even if an assertion above fails.
+        from app.db import AsyncSessionLocal
+        from sqlalchemy import text
+        async with AsyncSessionLocal() as db:
+            await db.execute(text(
+                "DELETE FROM feature_flags WHERE organization_id = :o AND module_key = "
+                "'m8_iot_integration_hub'"), {"o": target_org_id})
+            await db.commit()
 
 
 @pytest.mark.asyncio
