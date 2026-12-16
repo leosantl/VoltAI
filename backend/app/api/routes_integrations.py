@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.auth.dependencies import require_permission
+from app.auth.dependencies import require_feature_enabled, require_permission
 from app.db import get_db_for_session
 from app.integrations.base import Connector, ConnectorError
 from app.integrations.factory import build_connector
@@ -12,6 +12,7 @@ from app.models.integration import Integration
 router = APIRouter(tags=["integrations"])
 
 SUPPORTED_INTEGRATION_TYPES = ("modbus_tcp", "mqtt")  # ADR-0020's own V1 scope boundary
+M8_MODULE_KEY = "m8_iot_integration_hub"
 
 
 def _integration_to_dict(i: Integration) -> dict:
@@ -35,6 +36,7 @@ class CreateIntegrationRequest(BaseModel):
 async def create_integration(
     payload: CreateIntegrationRequest,
     session: dict = Depends(require_permission("integrations.manage")),
+    _feature: dict = Depends(require_feature_enabled(M8_MODULE_KEY)),
     db: AsyncSession = Depends(get_db_for_session),
 ):
     if payload.type not in SUPPORTED_INTEGRATION_TYPES:
@@ -56,6 +58,7 @@ async def create_integration(
 @router.get("/integrations")
 async def list_integrations(
     session: dict = Depends(require_permission("integrations.read")),
+    _feature: dict = Depends(require_feature_enabled(M8_MODULE_KEY)),
     db: AsyncSession = Depends(get_db_for_session),
 ):
     organization_id = uuid.UUID(session["organization_id"])
@@ -83,6 +86,7 @@ async def _get_org_integration_or_404(
 async def get_integration(
     integration_id: uuid.UUID,
     session: dict = Depends(require_permission("integrations.read")),
+    _feature: dict = Depends(require_feature_enabled(M8_MODULE_KEY)),
     db: AsyncSession = Depends(get_db_for_session),
 ):
     organization_id = uuid.UUID(session["organization_id"])
@@ -112,6 +116,7 @@ def connector_factory(integration: Integration) -> Connector:
 async def test_integration_connection(
     integration_id: uuid.UUID,
     session: dict = Depends(require_permission("integrations.manage")),
+    _feature: dict = Depends(require_feature_enabled(M8_MODULE_KEY)),
     db: AsyncSession = Depends(get_db_for_session),
 ):
     organization_id = uuid.UUID(session["organization_id"])
@@ -128,6 +133,7 @@ async def test_integration_connection(
 async def activate_integration(
     integration_id: uuid.UUID,
     session: dict = Depends(require_permission("integrations.manage")),
+    _feature: dict = Depends(require_feature_enabled(M8_MODULE_KEY)),
     db: AsyncSession = Depends(get_db_for_session),
 ):
     """M8-2's own acceptance criterion ('teste de conexão antes de ativar') is enforced by
