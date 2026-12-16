@@ -54,3 +54,22 @@ def require_permission(code: str):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"missing permission: {code}")
         return session
     return _dependency
+
+
+def require_feature_enabled(module_key: str):
+    """M10-4 (ADR-0022): defense-in-depth endpoint-level gate, composed alongside
+    require_permission(...), never in place of it."""
+    from app.db import get_db_for_session
+    from app.tenancy.feature_flags import is_module_enabled
+
+    async def _dependency(
+        session: dict = Depends(get_current_session),
+        db: AsyncSession = Depends(get_db_for_session),
+    ) -> dict:
+        organization_id = session.get("organization_id")
+        enabled = await is_module_enabled(db, organization_id, module_key)
+        if not enabled:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                 detail=f"module disabled for this organization: {module_key}")
+        return session
+    return _dependency
