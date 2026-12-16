@@ -1,11 +1,14 @@
 import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.analytics.notification_mute import validate_mute_request
 from app.auth.dependencies import require_permission
 from app.db import get_db_for_session
 from app.models.notification import Notification
+from app.models.notification_preference import NotificationPreference
 
 router = APIRouter(tags=["notifications"])
 
@@ -60,3 +63,55 @@ async def acknowledge_notification(
         notification.acknowledged_at = datetime.now(timezone.utc)
     await db.commit()
     return _notification_to_dict(notification)
+
+
+async def _get_or_create_preference(db, organization_id, user_id) -> NotificationPreference:
+    pref = (await db.execute(
+        select(NotificationPreference).where(
+            NotificationPreference.organization_id == organization_id,
+            NotificationPreference.user_id == user_id)
+    )).scalar_one_or_none()
+    if pref is None:
+        pref = NotificationPreference(organization_id=organization_id, user_id=user_id,
+                                        muted_severities=[])
+        db.add(pref)
+        await db.flush()
+    return pref
+
+
+@router.get("/notification-preferences")
+async def get_notification_preferences(
+    session: dict = Depends(require_permission("notification_preferences.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    user_id = uuid.UUID(session["user_id"])
+    pref = await _get_or_create_preference(db, organization_id, user_id)
+    await db.commit()
+    return {"muted_severities": pref.muted_severities}
+
+
+class PatchNotificationPreferencesRequest(BaseModel):
+    muted_severities: list[str]
+    confirm_critical_mute: bool = False
+
+
+@router.patch("/notification-preferences")
+async def patch_notification_preferences(
+    payload: PatchNotificationPreferencesRequest,
+    session: dict = Depends(require_permission("notification_preferences.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    user_id = uuid.UUID(session["user_id"])
+    pref = await _get_or_create_preference(db, organization_id, user_id)
+
+    decision = validate_mute_request(
+        current=pref.muted_severities, requested=payload.muted_severities,
+        confirm_critical_mute=payload.confirm_critical_mute)
+    if not decision.allowed:
+        raise HTTPException(status_code=422, detail=decision.reason)
+
+    pref.muted_severities = decision.muted_severities
+    await db.commit()
+    return {"muted_severities": pref.muted_severities}
