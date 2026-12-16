@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,3 +59,31 @@ async def create_membership(
     db.add(membership)
     await db.commit()
     return {"id": str(membership.id), "organization_id": str(membership.organization_id)}
+
+
+class PatchMembershipRequest(BaseModel):
+    role_id: uuid.UUID | None = None
+    status: str | None = None
+
+
+@router.patch("/memberships/{membership_id}")
+async def patch_membership(
+    membership_id: uuid.UUID,
+    payload: PatchMembershipRequest,
+    session: dict = Depends(require_permission("users.manage")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    membership = (await db.execute(
+        select(Membership).where(Membership.id == membership_id,
+                                  Membership.organization_id == organization_id)
+    )).scalar_one_or_none()
+    if membership is None:
+        raise HTTPException(status_code=404, detail="membership not found")
+    if payload.role_id is not None:
+        membership.role_id = payload.role_id
+    if payload.status is not None:
+        membership.status = payload.status
+    await db.commit()
+    return {"id": str(membership.id), "user_id": str(membership.user_id),
+            "role_id": str(membership.role_id), "status": membership.status}
