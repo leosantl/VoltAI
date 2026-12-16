@@ -267,3 +267,50 @@ routes), and should additionally note this phase's own append-only-table pattern
 (`baselines`/`audit_logs`) as the template for any future table whose own acceptance criteria
 require an immutable, versioned history rather than relying on application code alone to never
 call `UPDATE`.
+
+## Fase 10 (Módulo 8 IoT & Integration Hub) coverage
+
+Fase 10 adds one new table (`integrations`) and one additive FK on an existing table
+(`meters.integration_id`), following the exact same two-migration pattern (create+RLS) every
+prior phase used for a brand-new table, plus its own new wrinkle (a job that writes to an
+*existing* RLS-protected table, `meter_readings`/`notifications`, through a brand-new code path):
+
+- `integrations` — `tests/integration/test_rls_integrations.py` (two-org `tenant_scoped_session`
+  isolation test, added alongside `0051_rls_integrations`), plus HTTP-level 404 tests across
+  detail/test-connection/activate in `tests/integration/test_integrations_route_cross_org_isolation.py`
+  (Task 18/20) and the dedicated `tests/integration/test_integrations_route_enforces_rls.py`
+  GET-route RLS-wiring regression test (Task 18), following the precedent Fases 5/6/7/8/9 set
+  (including their own carried-forward heads-up about the `Depends()`-binds-at-decoration-time
+  vacuity risk — not re-litigated here).
+- `meters.integration_id`'s additive FK (`0052_add_meters_integration_id_fk`) — no new isolation
+  test needed on its own: `meters` was already RLS-isolated since Fase 3, and this migration adds
+  a nullable foreign-key constraint, not a new column or a new table. Covered instead by
+  `tests/integration/test_migration_meters_integration_id_fk.py` (confirms the FK exists and
+  still permits NULL) and by the M8-4 regression suite below (confirms the FK's mere existence
+  changes nothing about how `/meters` behaves for an organization that never sets it).
+- `app/jobs/integration_polling.py::poll_integrations_for_organization` (Task 14) is this phase's
+  own instance of the "a job writes to an existing RLS-protected table through a new code path"
+  pattern Fase 9's own `test_savings_verification_end_to_end.py` first named: it writes
+  `meter_readings` rows and `notifications` rows through `tenant_scoped_session`, the same
+  RLS-enforcing session every other write path in this codebase already uses — no new isolation
+  mechanism was introduced, only a new write path through an already-isolated one. Proven directly
+  by `tests/integration/test_run_integration_polling_job.py`'s own assertions (each test scopes
+  its own freshly-created organization and asserts only against rows it can trace back to its own
+  `integration_id`/`meter_id`, never an org-wide count against a shared org).
+- **M8-4's own regression suite** (`tests/integration/test_m8_4_zero_integrations_regression.py`,
+  Task 26) is not itself a tenancy-isolation test in the usual sense (it asserts "zero rows for
+  this org," not "rows from a different org are invisible to this one") — it is listed here
+  because it is this phase's *complementary* proof: every other phase's checklist entry proves a
+  new table's data cannot leak *across* organizations; M8-4 proves a new table's mere *existence*
+  does not change behavior *within* an organization that has none of its own rows in it. Any
+  future phase that adds a table whose own acceptance criteria include an explicit "must remain
+  fully optional, every other screen must keep working at zero rows" requirement (mirroring this
+  phase's own M8-4) should add this same kind of suite alongside its own cross-org isolation
+  tests, not instead of them.
+
+Fase 11 and beyond must follow the exact same pattern for any new table (one two-org
+`tenant_scoped_session` isolation test per new table, added in the same task as its RLS-enabling
+migration, plus at least one HTTP-level 403/404 test for its primary read/write routes), and
+should additionally note this phase's own "optional subsystem, zero-rows regression suite"
+pattern as the template for any future table whose own acceptance criteria require that every
+pre-existing screen keep working when the new table is empty.
