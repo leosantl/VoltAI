@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_permission
@@ -147,3 +147,26 @@ async def export_report(
     return {"id": str(file_row.id), "organization_id": str(file_row.organization_id),
             "purpose": file_row.purpose, "mime_type": file_row.mime_type,
             "original_filename": file_row.original_filename}
+
+
+@router.get("/reports/exports/{file_id}/download")
+async def download_report_export(
+    file_id: uuid.UUID,
+    session: dict = Depends(require_permission("reports.read")),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    organization_id = uuid.UUID(session["organization_id"])
+    file_row = (await db.execute(
+        select(File).where(File.id == file_id, File.organization_id == organization_id,
+                            File.purpose == "export")
+    )).scalar_one_or_none()
+    if file_row is None:
+        raise HTTPException(status_code=404, detail="export not found")
+    storage = get_file_storage()
+    content = storage.load(file_row.bucket_key)
+    response = Response(content=content, media_type=file_row.mime_type)
+    # Starlette appends `; charset=utf-8` to any `text/*` media_type automatically; the stored
+    # mime_type (set at export time from a fixed, known-exact set of exporter mime types) is the
+    # contract callers should see verbatim, so it is restored here after construction.
+    response.headers["content-type"] = file_row.mime_type
+    return response
