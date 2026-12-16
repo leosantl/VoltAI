@@ -10,7 +10,7 @@ class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = (
         CheckConstraint("type IN ('anomaly_alert','bill_due','action_plan_overdue',"
-                         "'integration_down','system')", name="ck_notifications_type"),
+                         "'integration_down','system','escalation')", name="ck_notifications_type"),
         CheckConstraint("severity IN ('info','warning','critical')",
                          name="ck_notifications_severity"),
         CheckConstraint("channel IN ('in_app','email')", name="ck_notifications_channel"),
