@@ -20,6 +20,13 @@
       "emailVerified": true,
       "enabled": true,
       "credentials": [{ "type": "password", "value": "DemoPassw0rd!", "temporary": false }]
+    },
+    {
+      "username": "e2e@voltai.local",
+      "email": "e2e@voltai.local",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "E2ePassw0rd!", "temporary": false }]
     }
   ]
 }
