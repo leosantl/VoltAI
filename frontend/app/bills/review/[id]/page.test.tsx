@@ -14,7 +14,7 @@ describe("BillReviewDetailPage", () => {
       unit: "kWh", tariff_id: null, line_items: [],
     } as any);
 
-    render(<BillReviewDetailPage params={{ id: "b1" }} />);
+    render(await BillReviewDetailPage({ params: Promise.resolve({ id: "b1" }) }));
 
     expect(await screen.findByText(/Revisão da fatura/)).toBeInTheDocument();
   });

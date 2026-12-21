@@ -17,7 +17,7 @@ describe("DashboardSitePage", () => {
       kwh_per_m2: null, kwh_per_occupant: null, cost_per_kwh: null,
     });
 
-    render(<DashboardSitePage params={{ siteId: "s1" }} />);
+    render(await DashboardSitePage({ params: Promise.resolve({ siteId: "s1" }) }));
 
     expect(await screen.findByText("Nenhum medidor cadastrado para este site ainda.")).toBeInTheDocument();
     expect(screen.getByText(/nenhum medidor de equipamento/i)).toBeInTheDocument();

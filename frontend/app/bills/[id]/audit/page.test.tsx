@@ -15,7 +15,7 @@ describe("BillAuditPage", () => {
     });
     vi.spyOn(billsApi, "getBillAuditHistory").mockResolvedValue([]);
 
-    render(<BillAuditPage params={{ id: "b1" }} />);
+    render(await BillAuditPage({ params: Promise.resolve({ id: "b1" }) }));
 
     expect(await screen.findByText(/Auditoria da fatura/)).toBeInTheDocument();
   });

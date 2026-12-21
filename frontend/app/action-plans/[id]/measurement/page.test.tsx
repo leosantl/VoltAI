@@ -9,7 +9,7 @@ describe("MeasurementPage", () => {
     vi.spyOn(measurementsApi, "getActionPlanMeasurement").mockResolvedValue({
       action_plan_id: "p1", baseline: null, savings_measurement: null,
     });
-    render(<MeasurementPage params={{ id: "p1" }} />);
+    render(await MeasurementPage({ params: Promise.resolve({ id: "p1" }) }));
     expect(await screen.findByText(/nenhuma baseline/i)).toBeInTheDocument();
   });
 });

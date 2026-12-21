@@ -16,7 +16,7 @@ describe("AnomalyDetailPage", () => {
       data_source_ids: [], status: "open", explanation_text: "Pico de consumo...",
     });
 
-    render(<AnomalyDetailPage params={{ id: "a1" }} />);
+    render(await AnomalyDetailPage({ params: Promise.resolve({ id: "a1" }) }));
 
     expect(await screen.findByText(/anomalia — spike/i)).toBeInTheDocument();
     expect(anomaliesApi.getAnomaly).toHaveBeenCalledWith("a1");

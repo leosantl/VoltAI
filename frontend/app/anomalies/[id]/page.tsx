@@ -1,11 +1,16 @@
 // frontend/app/anomalies/[id]/page.tsx
 import { AnomalyDetail } from "../../../components/AnomalyDetail";
 
-export default function AnomalyDetailPage({ params }: { params: { id: string } }) {
+export default async function AnomalyDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
   return (
     <main>
       <h1>Detalhamento da anomalia</h1>
-      <AnomalyDetail anomalyId={params.id} />
+      <AnomalyDetail anomalyId={id} />
     </main>
   );
 }

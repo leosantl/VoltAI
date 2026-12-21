@@ -7,7 +7,7 @@ import ForecastScenariosPage from "./page";
 describe("ForecastScenariosPage", () => {
   it("renders the ScenarioSimulator component (tela 16)", async () => {
     vi.spyOn(forecastsApi, "listForecasts").mockResolvedValue({ is_empty: true, forecasts: [] });
-    render(<ForecastScenariosPage params={{ siteId: "s1" }} />);
+    render(await ForecastScenariosPage({ params: Promise.resolve({ siteId: "s1" }) }));
     expect(await screen.findByText(/simulação de cenários/i)).toBeInTheDocument();
   });
 });

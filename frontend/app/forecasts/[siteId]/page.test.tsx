@@ -8,7 +8,7 @@ describe("ForecastsSitePage", () => {
   it("renders a ForecastChart for consumption, cost and demand", async () => {
     vi.spyOn(forecastsApi, "listForecasts").mockResolvedValue({ is_empty: true, forecasts: [] });
 
-    render(<ForecastsSitePage params={{ siteId: "s1" }} />);
+    render(await ForecastsSitePage({ params: Promise.resolve({ siteId: "s1" }) }));
 
     expect(await screen.findByText(/previsão de consumo/i)).toBeInTheDocument();
     expect(screen.getByText(/previsão de custo/i)).toBeInTheDocument();

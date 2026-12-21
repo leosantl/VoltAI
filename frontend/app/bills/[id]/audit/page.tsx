@@ -1,9 +1,14 @@
 import { BillAuditDetail } from "../../../../components/BillAuditDetail";
 
-export default function BillAuditPage({ params }: { params: { id: string } }) {
+export default async function BillAuditPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
   return (
     <main>
-      <BillAuditDetail billId={params.id} />
+      <BillAuditDetail billId={id} />
     </main>
   );
 }
