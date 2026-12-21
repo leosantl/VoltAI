@@ -192,7 +192,42 @@ async def seed_platform_org(session: AsyncSession) -> None:
     await session.flush()
 
 
+E2E_USER_EMAIL = "e2e@voltai.local"
+
+
+async def seed_e2e_org(session: AsyncSession) -> None:
+    """Fase 12 (ADR-0030): a dedicated organization + user for the Playwright E2E suite, kept
+    separate from 'VoltAI Demo Org' so E2E runs never mutate data a backend integration test also
+    relies on."""
+    org = (await session.execute(
+        select(Organization).where(Organization.name == "VoltAI E2E Org"))).scalar_one_or_none()
+    if org is None:
+        org = Organization(name="VoltAI E2E Org", status="active")
+        session.add(org)
+        await session.flush()
+
+    user = (await session.execute(
+        select(User).where(User.email == E2E_USER_EMAIL))).scalar_one_or_none()
+    if user is None:
+        user = User(email=E2E_USER_EMAIL, full_name="E2E Test User", status="active")
+        session.add(user)
+        await session.flush()
+
+    org_admin_role = (await session.execute(
+        select(Role).where(Role.name == "org_admin", Role.organization_id.is_(None))
+    )).scalar_one()
+
+    membership = (await session.execute(
+        select(Membership).where(Membership.organization_id == org.id, Membership.user_id == user.id)
+    )).scalar_one_or_none()
+    if membership is None:
+        session.add(Membership(organization_id=org.id, user_id=user.id, role_id=org_admin_role.id,
+                                status="active"))
+    await session.flush()
+
+
 async def seed_all(session: AsyncSession) -> None:
     await seed_permissions_and_system_roles(session)
     await seed_demo_org(session)
     await seed_platform_org(session)
+    await seed_e2e_org(session)
