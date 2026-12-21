@@ -10,13 +10,11 @@ alembic==1.13.3
 redis==5.0.8
 itsdangerous==2.2.0
 python-jose[cryptography]==3.4.0
-# python-jose 3.4.0 pins pyasn1<0.5.0, but every pyasn1 release in that range has multiple known
-# CVEs (PYSEC-2026-2263/3455/3456/3457, GHSA-2qm8/fm9c/mm57/9m75) with no fix below 0.6.3. jose's
-# actual JWT verification path here uses python-jose[cryptography]'s cryptography-backed signer,
-# which never touches pyasn1's DER parsing at runtime (confirmed: tests/test_oidc.py and
-# tests/test_auth_logout.py pass unchanged with pyasn1 0.6.5 installed) -- so this override is
-# safe despite pip's dependency-conflict warning on install.
-pyasn1==0.6.5
+# python-jose 3.4.0's own metadata pins pyasn1<0.5.0,>=0.4.1 -- pip's resolver refuses any
+# pyasn1>=0.5 alongside it (ResolutionImpossible), so overriding the pin is not actually
+# installable. The pyasn1<0.5 CVEs are therefore accepted, documented debt (see
+# docs/security-review.md item 12), same treatment given there to the transitive
+# starlette/ecdsa findings.
 httpx==0.27.2
 rq==1.16.2
 python-multipart==0.0.31

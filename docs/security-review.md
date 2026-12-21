@@ -130,20 +130,31 @@ backend, `npm audit --audit-level=high` no frontend). Rodar essas ferramentas co
 do projeto encontrou vulnerabilidades reais, triadas e parcialmente corrigidas diretamente nesta
 fase:
 
-**Backend** — corrigido sem quebra: `python-jose[cryptography]` `3.3.0`→`3.4.0` (fecha 2 de 4 CVEs),
-`python-multipart` `0.0.12`→`0.0.31` (fecha todos os CVEs listados), `pypdf` `5.0.1`→`7.4.2` (fecha
-todos os CVEs listados; usado apenas em `backend/tests/test_reporting_export_pdf.py`, nunca em
-código de produção, tornando o salto de major version de baixo risco), e um pin explícito de
-`pyasn1==0.6.5` (jose 3.4.0 fixa transitivamente `pyasn1<0.5.0`, que tem 8 CVEs não corrigidos;
-o override foi verificado como seguro porque o caminho de verificação JWT usado neste código passa
-pelo backend `cryptography` do jose, nunca pelo parser DER do pyasn1 — confirmado rodando
-`tests/test_oidc.py` e `tests/test_auth_logout.py` com o pin em vigor). Suíte completa re-executada
-após os bumps: 662 passed / 4 known (zero regressão).
+**Backend** — corrigido sem quebra: `python-jose[cryptography]` `3.3.0`→`3.4.0`, `python-multipart`
+`0.0.12`→`0.0.31` (fecha todos os CVEs listados), `pypdf` `5.0.1`→`7.4.2` (fecha todos os CVEs
+listados; usado apenas em `backend/tests/test_reporting_export_pdf.py`, nunca em código de
+produção, tornando o salto de major version de baixo risco). Suíte completa re-executada após os
+bumps: 662 passed / 4 known (zero regressão).
 
-**Backend — aceito como dívida, sem correção disponível nesta fase**: `starlette==0.38.6` (7 CVEs,
-todos corrigidos somente a partir de `0.40.0`; `fastapi==0.115.0` exige `starlette<0.39.0`, então
-corrigir exige também atualizar o FastAPI — mudança maior, não tentada aqui) e `ecdsa==0.19.2` (1
-CVE, `PYSEC-2026-1325`, sem versão corrigida disponível no upstream).
+**Correção, após revisão desta fase**: uma primeira tentativa pinou `pyasn1==0.6.5` explicitamente
+para fechar os CVEs de `pyasn1<0.5.0` (a constraint transitiva de `python-jose 3.4.0`), com a
+justificativa de que o caminho de verificação JWT usado aqui nunca toca o parser DER do pyasn1. Essa
+tentativa **nunca foi de fato instalável**: a própria metadata de `python-jose 3.4.0` exige
+`pyasn1<0.5.0,>=0.4.1`, e o resolvedor do pip rejeita qualquer `pyasn1>=0.5` ao lado dele
+(`ResolutionImpossible`) — um revisor desta fase reproduziu a falha em um venv limpo e a verificação
+anterior ("662 passed, zero regressão") havia sido feita contra um ambiente que nunca tinha, de
+fato, instalado a mudança. O pin foi removido; `pyasn1` permanece na versão que `python-jose` exige
+(`0.4.8`).
+
+**Backend — aceito como dívida, sem correção disponível nesta fase**: `python-jose` (1 CVE restante,
+`PYSEC-2026-4298`, sem versão corrigida disponível no upstream ao tempo desta revisão), `pyasn1`
+(fixado transitivamente em `0.4.8` por `python-jose`, 8 CVEs sem correção possível sem trocar de
+biblioteca JWT), `starlette==0.38.6` (7 CVEs, todos corrigidos somente a partir de `0.40.0`;
+`fastapi==0.115.0` exige `starlette<0.39.0`, então corrigir exige também atualizar o FastAPI —
+mudança maior, não tentada aqui) e `ecdsa==0.19.2` (1 CVE, `PYSEC-2026-1325`, sem versão corrigida
+disponível no upstream). Re-executado `pip-audit -r requirements.txt --strict` após a correção:
+17 vulnerabilidades nesses 4 pacotes, nenhuma delas corrigível sem uma migração dedicada (trocar a
+biblioteca JWT, ou atualizar FastAPI/starlette juntos).
 
 **Frontend** — corrigido sem quebra: `vitest` `2.1.4`→`2.1.9` e `@playwright/test` `1.51.1`→`1.66.1`
 (ambos dependências de teste, nunca enviadas a produção). Suíte completa re-executada: 199/199
@@ -178,7 +189,7 @@ agora; devem ser removidos assim que uma migração dedicada para `vitest@5`/`ne
 | CORS | **Lacuna fechada nesta fase** (achado adicional) |
 | Telas de login/seleção de organização | **Bloqueador de go-live, fora do escopo desta fase** |
 | Polling de integração IoT real | **Bloqueador de go-live, fora do escopo desta fase** (decisão de infra pendente, ADR-0020) |
-| Vulnerabilidades de dependências (backend: `starlette`/`ecdsa`; frontend: `vitest`/`next` chains) | **Dívida técnica aceita e documentada, fora do escopo desta fase** — requer migração dedicada (`next@16`, `vitest@5`, ou FastAPI+starlette) |
+| Vulnerabilidades de dependências (backend: `python-jose`/`pyasn1`/`starlette`/`ecdsa`; frontend: `vitest`/`next` chains) | **Dívida técnica aceita e documentada, fora do escopo desta fase** — requer migração dedicada (`next@16`, `vitest@5`, troca de biblioteca JWT, ou FastAPI+starlette) |
 
 Nenhum item acima é um risco de isolamento multi-tenant — toda nova rota/job desta fase foi
 verificada contra `backend/tests/TENANCY_ISOLATION_CHECKLIST.md` (Task 11).

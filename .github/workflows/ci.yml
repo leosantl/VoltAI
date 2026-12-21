@@ -31,10 +31,11 @@ jobs:
         working-directory: backend
         run: pip install -r requirements-dev.txt
       # Known, currently irreducible findings (tracked in docs/security-review.md item 12):
-      # python-jose (1 CVE, no upstream fix yet), starlette (blocked by FastAPI's
-      # <0.39.0 ceiling), ecdsa (1 CVE, no upstream fix at all). continue-on-error
-      # keeps the step visible in CI logs for triage without blocking merges on
-      # findings nobody can currently fix; remove once those ceilings lift.
+      # python-jose (1 CVE, no upstream fix yet), pyasn1 (fixed at 0.4.8 by python-jose's
+      # own pin, 8 CVEs, no fix possible without switching JWT libraries), starlette
+      # (blocked by FastAPI's <0.39.0 ceiling), ecdsa (1 CVE, no upstream fix at all).
+      # continue-on-error keeps the step visible in CI logs for triage without blocking
+      # merges on findings nobody can currently fix; remove once those ceilings lift.
       - name: Audit Python dependencies for known vulnerabilities
         working-directory: backend
         continue-on-error: true
