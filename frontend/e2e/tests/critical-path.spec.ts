@@ -119,4 +119,17 @@ test.describe.serial("fluxo crítico ponta a ponta", () => {
     const row = page.getByRole("row", { name: new RegExp(`E2E Integration ${suffix}`) });
     await expect(row.getByText("inactive", { exact: true })).toBeVisible();
   });
+
+  test("recebimento de notificação (integração sem comunicação)", async ({ page }) => {
+    const { execSync } = await import("child_process");
+    const path = await import("path");
+    execSync("python scripts/run_integration_polling_for_e2e.py", {
+      cwd: path.join(__dirname, "..", "..", "..", "backend"),
+      stdio: "inherit",
+    });
+
+    await page.goto("/notifications");
+    await expect(page.getByText("Integração sem comunicação")).toBeVisible();
+    await page.getByRole("button", { name: "Confirmar recebimento" }).first().click();
+  });
 });
