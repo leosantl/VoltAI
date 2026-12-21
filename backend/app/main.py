@@ -25,6 +25,7 @@ from app.api.routes_audit import router as audit_router
 from app.api.routes_benchmarking import router as benchmarking_router
 from app.api.routes_reports import router as reports_router
 from app.api.routes_platform import router as platform_router
+from app.api.routes_users import router as users_router
 
 
 def create_app() -> FastAPI:
@@ -60,6 +61,7 @@ def create_app() -> FastAPI:
     application.include_router(benchmarking_router)
     application.include_router(reports_router)
     application.include_router(platform_router)
+    application.include_router(users_router)
     return application
 
 
