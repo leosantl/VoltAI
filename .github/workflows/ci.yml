@@ -30,6 +30,11 @@ jobs:
       - name: Install dependencies
         working-directory: backend
         run: pip install -r requirements-dev.txt
+      - name: Audit Python dependencies for known vulnerabilities
+        working-directory: backend
+        run: |
+          pip install pip-audit==2.7.3
+          pip-audit -r requirements.txt --strict
       - name: Create pgcrypto extension and voltai_app role
         run: |
           PGPASSWORD=voltai psql -h localhost -U voltai -d voltai -c "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
@@ -42,6 +47,7 @@ jobs:
       - name: Run unit + integration tests (excluding live-Keycloak test)
         working-directory: backend
         run: pytest -q --ignore=tests/integration/test_login_keycloak_live.py
+
   frontend-test:
     runs-on: ubuntu-latest
     steps:
@@ -52,6 +58,110 @@ jobs:
       - name: Install dependencies
         working-directory: frontend
         run: npm ci
+      - name: Audit npm dependencies for known vulnerabilities
+        working-directory: frontend
+        run: npm audit --audit-level=high
       - name: Run frontend tests
         working-directory: frontend
         run: npm test
+
+  e2e-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: voltai
+          POSTGRES_PASSWORD: voltai
+          POSTGRES_DB: voltai
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U voltai" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      VOLTAI_DATABASE_URL: postgresql+asyncpg://voltai:voltai@localhost:5432/voltai
+      VOLTAI_REDIS_URL: redis://localhost:6379/0
+      VOLTAI_CORS_ALLOWED_ORIGINS: http://localhost:3000
+      # app/config.py's default (http://keycloak:8080/...) is the docker-compose dev
+      # hostname and does not resolve here: Keycloak below is a plain `docker run`
+      # container reachable only via localhost on this runner, like the postgres/redis
+      # service containers above.
+      VOLTAI_KEYCLOAK_ISSUER: http://localhost:8080/realms/voltai
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: "Start Keycloak (GitHub Actions services: cannot override the image's command)"
+        run: |
+          docker run -d --name keycloak -p 8080:8080 \
+            -e KEYCLOAK_ADMIN=admin -e KEYCLOAK_ADMIN_PASSWORD=admin \
+            -v ${{ github.workspace }}/infra/keycloak/realm-voltai-dev.json:/opt/keycloak/data/import/realm-voltai-dev.json \
+            quay.io/keycloak/keycloak:25.0 start-dev --import-realm
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
+      - name: Create pgcrypto extension
+        run: PGPASSWORD=voltai psql -h localhost -U voltai -d voltai -c "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
+      - name: Run migrations
+        working-directory: backend
+        run: alembic upgrade head
+      - name: Seed (includes the dedicated E2E organization and user)
+        working-directory: backend
+        run: python scripts/seed.py
+
+      - name: Wait for Keycloak realm to be ready
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8080/realms/voltai/.well-known/openid-configuration && exit 0
+            sleep 2
+          done
+          echo "Keycloak never became ready" && exit 1
+
+      - name: Start backend API
+        working-directory: backend
+        run: nohup uvicorn app.main:app --host 0.0.0.0 --port 8000 > /tmp/backend.log 2>&1 &
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Install Playwright browsers
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+      - name: Start frontend
+        working-directory: frontend
+        run: nohup npm run start > /tmp/frontend.log 2>&1 &
+
+      - name: Wait for backend and frontend to be ready
+        run: npx --yes wait-on http://localhost:8000/docs http://localhost:3000
+
+      - name: Run E2E suite
+        working-directory: frontend
+        run: npm run test:e2e
+
+      - name: Show backend/frontend logs on failure
+        if: failure()
+        run: |
+          echo "--- backend log ---"; cat /tmp/backend.log || true
+          echo "--- frontend log ---"; cat /tmp/frontend.log || true
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 7
