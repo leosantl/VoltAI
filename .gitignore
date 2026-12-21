@@ -10,6 +10,11 @@ frontend/.next/
 frontend/next-env.d.ts
 frontend/*.tsbuildinfo
 
+# frontend E2E (Playwright, ADR-0030)
+frontend/e2e/.auth/
+frontend/playwright-report/
+frontend/test-results/
+
 # local file storage (backend FileStorage default dir)
 backend/var/
 var/
