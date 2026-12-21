@@ -68,3 +68,25 @@ async def test_running_for_org_a_never_deletes_org_bs_old_rows():
         still_there = (await session.execute(
             text("SELECT id FROM meter_readings WHERE id = :r"), {"r": old_reading_b})).first()
     assert still_there is not None
+
+
+@pytest.mark.asyncio
+async def test_job_is_idempotent_a_second_run_deletes_nothing_more():
+    org_id = await _make_org_with_policy({"meter_readings_days": 30})
+    now = datetime.now(timezone.utc)
+    await _seed_meter_reading(org_id, now - timedelta(days=60))
+
+    first = await enforce_retention_for_organization(org_id)
+    second = await enforce_retention_for_organization(org_id)
+    assert first == {"meter_readings": 1, "notifications": 0}
+    assert second == {"meter_readings": 0, "notifications": 0}
+
+
+@pytest.mark.asyncio
+async def test_default_empty_policy_never_deletes_anything_fail_open():
+    org_id = await _make_org_with_policy({})
+    now = datetime.now(timezone.utc)
+    await _seed_meter_reading(org_id, now - timedelta(days=3650))
+
+    deleted = await enforce_retention_for_organization(org_id)
+    assert deleted == {"meter_readings": 0, "notifications": 0}
