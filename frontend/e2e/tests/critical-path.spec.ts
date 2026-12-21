@@ -132,4 +132,11 @@ test.describe.serial("fluxo crítico ponta a ponta", () => {
     await expect(page.getByText("Integração sem comunicação")).toBeVisible();
     await page.getByRole("button", { name: "Confirmar recebimento" }).first().click();
   });
+
+  test("geração de relatório", async ({ page }) => {
+    await page.goto("/reports");
+    await expect(page.getByRole("heading", { name: "Relatórios executivos" })).toBeVisible();
+    await page.getByRole("button", { name: "CSV" }).click();
+    await expect(page.getByText(/Exportado: arquivo/)).toBeVisible();
+  });
 });
