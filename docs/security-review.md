@@ -104,15 +104,24 @@ go-live — construir essas duas telas está fora do escopo desta fase (Fase 12 
 implantação, não desenvolvimento de telas de produto pendentes de uma fase anterior), mas não pode
 ser ignorado na decisão comercial de go-live.
 
-## 11. Achado adicional: `scripts/run_integration_polling.py` não funciona contra uma integração ativa real
+## 11. Achado adicional: nenhum conector IoT real existe — falha mais cedo do que se pensava
 
-Por desenho (ADR-0020, confirmado no próprio docstring do script), este script lança
-`NotImplementedError` para qualquer integração `active` — não há cliente Modbus/MQTT real nem
-resolução de cofre de credenciais implementados. **Não é uma lacuna introduzida por esta fase**,
-mas é um bloqueador real de go-live para o Módulo 8 (IoT & Integration Hub): hoje, ativar uma
-integração real em produção faria o job de polling falhar a cada execução. Documentado como item
-bloqueante em `docs/deployment.md`. A suíte E2E desta fase (ADR-0030) prova a lógica de
-notificação/heartbeat com um conector fake dedicado a CI/E2E — nunca este script de produção.
+Por desenho (ADR-0020), `scripts/run_integration_polling.py` lança `NotImplementedError` para
+qualquer integração `active` — não há cliente Modbus/MQTT real nem resolução de cofre de
+credenciais implementados. **Achado mais preciso ao construir a suíte E2E desta fase (Parte C):**
+a falha acontece ainda mais cedo do que o job de polling — `app/api/routes_integrations.py`'s
+próprio `connector_factory` (usado tanto por `PATCH /integrations/{id}/activate` quanto por
+`POST /integrations/{id}/test-connection`) também lança `NotImplementedError` incondicionalmente
+em produção; apenas os testes de backend contornam isto via `monkeypatch.setattr(routes_integrations,
+"connector_factory", fake)` no nível do processo Python, algo que nenhum cliente HTTP real (nem a
+suíte E2E via navegador, nem um usuário real) pode fazer. Ou seja: **clicar em "Ativar" ou "Testar
+conexão" na tela de integrações hoje retorna 500 para qualquer integração real, em qualquer
+ambiente** rodando este backend sem modificação — não é uma limitação deste sandbox específico.
+**Não é uma lacuna introduzida por esta fase**, mas é um bloqueador real de go-live para o Módulo 8
+(IoT & Integration Hub). Documentado como item bloqueante em `docs/deployment.md`. A suíte E2E
+desta fase (ADR-0030) prova a lógica de notificação/heartbeat com um conector fake dedicado a
+CI/E2E, aplicado diretamente ao banco (nunca via `connector_factory`) — e deliberadamente não
+exercita o clique em "Ativar" pela UI, documentando o motivo no próprio spec.
 
 ## Resumo para a decisão de go-live
 
