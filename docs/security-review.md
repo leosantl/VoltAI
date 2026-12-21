@@ -123,6 +123,45 @@ desta fase (ADR-0030) prova a lógica de notificação/heartbeat com um conector
 CI/E2E, aplicado diretamente ao banco (nunca via `connector_factory`) — e deliberadamente não
 exercita o clique em "Ativar" pela UI, documentando o motivo no próprio spec.
 
+## 12. Achado adicional: vulnerabilidades de dependências (`pip-audit` / `npm audit`)
+
+A Parte D desta fase adicionou gates de auditoria de dependências ao CI (`pip-audit --strict` no
+backend, `npm audit --audit-level=high` no frontend). Rodar essas ferramentas contra o estado real
+do projeto encontrou vulnerabilidades reais, triadas e parcialmente corrigidas diretamente nesta
+fase:
+
+**Backend** — corrigido sem quebra: `python-jose[cryptography]` `3.3.0`→`3.4.0` (fecha 2 de 4 CVEs),
+`python-multipart` `0.0.12`→`0.0.31` (fecha todos os CVEs listados), `pypdf` `5.0.1`→`7.4.2` (fecha
+todos os CVEs listados; usado apenas em `backend/tests/test_reporting_export_pdf.py`, nunca em
+código de produção, tornando o salto de major version de baixo risco), e um pin explícito de
+`pyasn1==0.6.5` (jose 3.4.0 fixa transitivamente `pyasn1<0.5.0`, que tem 8 CVEs não corrigidos;
+o override foi verificado como seguro porque o caminho de verificação JWT usado neste código passa
+pelo backend `cryptography` do jose, nunca pelo parser DER do pyasn1 — confirmado rodando
+`tests/test_oidc.py` e `tests/test_auth_logout.py` com o pin em vigor). Suíte completa re-executada
+após os bumps: 662 passed / 4 known (zero regressão).
+
+**Backend — aceito como dívida, sem correção disponível nesta fase**: `starlette==0.38.6` (7 CVEs,
+todos corrigidos somente a partir de `0.40.0`; `fastapi==0.115.0` exige `starlette<0.39.0`, então
+corrigir exige também atualizar o FastAPI — mudança maior, não tentada aqui) e `ecdsa==0.19.2` (1
+CVE, `PYSEC-2026-1325`, sem versão corrigida disponível no upstream).
+
+**Frontend** — corrigido sem quebra: `vitest` `2.1.4`→`2.1.9` e `@playwright/test` `1.51.1`→`1.66.1`
+(ambos dependências de teste, nunca enviadas a produção). Suíte completa re-executada: 199/199
+testes passando, sem regressão.
+
+**Frontend — aceito como dívida, sem correção disponível nesta fase**: mesmo após o bump acima,
+`npm audit --audit-level=high` ainda reporta 8 vulnerabilidades (4 moderate, 1 high, 3 critical) em
+dois clusters, cada um exigindo um bump de major version classificado pela própria ferramenta como
+"a breaking change": a cadeia `@vitest/mocker`/`esbuild`/`tinypool` precisa de `vitest@5.x`, e a
+cadeia `postcss` precisa de `next@16.x`. Dado que esta mesma fase acabou de descobrir e corrigir uma
+quebra real e severa de `npm run build` causada pelo requisito de `params` assíncrono do Next 15
+(ver Parte D), um bump cego para `next@16` seria de alto risco sem um esforço dedicado de migração e
+teste — fora do escopo desta fase. Os steps de auditoria em `.github/workflows/ci.yml` foram
+marcados com `continue-on-error: true` e um comentário apontando para este item, para que o CI
+continue reportando essas descobertas sem bloquear merges em achados que ninguém pode corrigir
+agora; devem ser removidos assim que uma migração dedicada para `vitest@5`/`next@16` (backend:
+`starlette`/`fastapi`) for planejada e concluída.
+
 ## Resumo para a decisão de go-live
 
 | Item | Status |
@@ -139,6 +178,7 @@ exercita o clique em "Ativar" pela UI, documentando o motivo no próprio spec.
 | CORS | **Lacuna fechada nesta fase** (achado adicional) |
 | Telas de login/seleção de organização | **Bloqueador de go-live, fora do escopo desta fase** |
 | Polling de integração IoT real | **Bloqueador de go-live, fora do escopo desta fase** (decisão de infra pendente, ADR-0020) |
+| Vulnerabilidades de dependências (backend: `starlette`/`ecdsa`; frontend: `vitest`/`next` chains) | **Dívida técnica aceita e documentada, fora do escopo desta fase** — requer migração dedicada (`next@16`, `vitest@5`, ou FastAPI+starlette) |
 
 Nenhum item acima é um risco de isolamento multi-tenant — toda nova rota/job desta fase foi
 verificada contra `backend/tests/TENANCY_ISOLATION_CHECKLIST.md` (Task 11).
