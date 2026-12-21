@@ -368,3 +368,29 @@ should additionally note this phase's own "narrowly-scoped BYPASSRLS role, gated
 rather than by RLS" pattern (`voltai_platform`) as the template for any future genuinely
 cross-organization read a later phase might need — never a second ad-hoc bypass role, and never
 widening an existing table's own RLS policy to special-case a role inline.
+
+## Fase 12 (testes, segurança, implantação) coverage
+
+Fase 12 adds **zero new tables and zero new migrations** — both of Part A's gaps are closed with
+code that reads/writes existing, already-RLS-protected tables:
+
+- `app/jobs/data_retention.py::enforce_retention_for_organization` is this phase's own instance of
+  "a job writes to an existing RLS-protected table through a new code path" (Fase 9/10/11's own
+  precedent) — proven directly by `tests/integration/test_run_data_retention_job.py`'s own
+  cross-org test (`test_running_for_org_a_never_deletes_org_bs_old_rows`), following the exact
+  same shape every prior phase's own job isolation test used.
+- `app/api/routes_users.py`'s two routes operate on `users`/`memberships`/`notifications`/
+  `action_plans` scoped by the caller's own `user_id` (and, for `memberships`, the session's own
+  `organization_id`) — never a new RLS policy, since both tables already had one; isolation here
+  is an *ownership* check layered on top of RLS, the same shape `notifications`' own
+  `user_id == session["user_id"]` scoping has used since Fase 8. Proven directly by
+  `test_personal_data_export_route.py::test_export_never_includes_another_users_notifications`
+  and, for the deletion route, by `test_personal_data_deletion_route.py::
+  test_deletion_never_touches_another_users_row` (a second user in the *same* organization is
+  untouched) and `test_deletion_only_deactivates_the_current_orgs_membership_not_every_membership`
+  (a second membership of the *same* user, in a *different* organization, is also left untouched —
+  ADR-0029's own "current organization only" scope boundary).
+
+Fase 13 and beyond must follow the exact same pattern for any new table, and should additionally
+note this phase's own "zero new tables, still needs its own isolation proof" instance as evidence
+that the checklist applies to every DB-touching code path, not only ones that ship a migration.
