@@ -314,3 +314,57 @@ migration, plus at least one HTTP-level 403/404 test for its primary read/write 
 should additionally note this phase's own "optional subsystem, zero-rows regression suite"
 pattern as the template for any future table whose own acceptance criteria require that every
 pre-existing screen keep working when the new table is empty.
+
+## Fase 11 (M7-2/M7-3, M9-1/M9-2, M10-1 a M10-4) coverage
+
+Fase 11 adds two new tables with their own `organization_id` (`notification_preferences`,
+`feature_flags`), each following the exact same two-migration create+RLS pattern every prior
+phase used:
+
+- `notification_preferences` — `tests/integration/test_rls_notification_preferences.py` (two-org
+  isolation, added alongside `0054_rls_notification_preferences`), plus HTTP-level coverage via
+  `tests/integration/test_notification_preferences_route.py` (each user's own preferences are
+  scoped by `(organization_id, user_id)`, never organization-wide).
+- `feature_flags` — `tests/integration/test_rls_feature_flags.py` (two-org isolation, added
+  alongside `0056_rls_feature_flags`), plus `tests/integration/test_platform_feature_flags_route.py`
+  (confirms a client-org role can never reach the PATCH endpoint that would let it write another
+  organization's flags in the first place — the isolation boundary here is permission-based,
+  `platform.manage` being granted to no client role at all, not just RLS).
+
+Fase 11's own new wrinkle: **the first (and only) deliberate RLS bypass in this codebase.**
+`voltai_platform` (migration `0059`, ADR-0023) is `BYPASSRLS` by design, used exclusively by
+`platform_scoped_session()` (`app/db.py`) and exclusively from `routes_platform.py`. This is
+**not** a gap in the isolation pattern above — it is the one, intentionally narrow exception
+ADR-0004 (Fase 2) already anticipated, bounded by `platform_admin`'s own permission set (granted
+to no client role) rather than by RLS. `tests/integration/test_platform_role_bypasses_rls.py`
+proves the bypass works (a positive test, unlike every other table's own "proves isolation holds"
+test), and `tests/integration/test_platform_organizations_route.py`/
+`test_platform_feature_flags_route.py` prove a client-org role gets 403 before ever reaching a
+query that would use that bypass.
+
+Two additive, non-isolation-relevant schema changes also ship in this phase and need no new
+isolation test of their own: `notifications.type`'s widened `CHECK` constraint (migration `0057`,
+covered by `tests/integration/test_migration_notifications_type_widen.py` — `notifications` was
+already RLS-isolated since Fase 8) and `organizations.retention_policy`/`organizations.is_platform`
+(migration `0058`, covered by
+`tests/integration/test_migration_organizations_retention_and_platform.py` — `organizations` is
+the tenant root and was never itself RLS-scoped by `organization_id`, by design, since Fase 2).
+
+`app/jobs/notification_escalation.py` (Task 33) is this phase's own instance of "a job writes to
+an existing RLS-protected table through a new code path," the same pattern Fase 9's
+`test_savings_verification_end_to_end.py` first named and Fase 10 repeated for
+`integration_polling.py` — proven by `tests/integration/test_run_notification_escalation_job.py`'s
+own assertions, each scoped to a freshly-created organization.
+
+**M10-1's own acceptance criterion** ("todo endpoint sensível checa permissão no backend...
+testado via chamada direta à API") is additionally covered by a dedicated, consolidated sweep,
+`tests/integration/test_fase11_rbac_direct_api_calls.py` (Task 71) — on top of, not instead of,
+each individual route's own RBAC test from its own task.
+
+Fase 12 and beyond must follow the exact same pattern for any new table (one two-org
+`tenant_scoped_session` isolation test per new table, added in the same task as its RLS-enabling
+migration, plus at least one HTTP-level 403/404 test for its primary read/write routes), and
+should additionally note this phase's own "narrowly-scoped BYPASSRLS role, gated by permission
+rather than by RLS" pattern (`voltai_platform`) as the template for any future genuinely
+cross-organization read a later phase might need — never a second ad-hoc bypass role, and never
+widening an existing table's own RLS policy to special-case a role inline.
