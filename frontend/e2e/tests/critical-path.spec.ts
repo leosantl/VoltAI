@@ -95,4 +95,28 @@ test.describe.serial("fluxo crítico ponta a ponta", () => {
     await page.goto(`/dashboard/${siteId}`);
     await expect(page.getByRole("heading", { name: "Dashboard de consumo" })).toBeVisible();
   });
+
+  test("criação de integração IoT", async ({ page }) => {
+    await page.goto("/integrations");
+    await page.getByLabel("Tipo de integração").selectOption("mqtt");
+    await page.getByLabel("Nome").fill(`E2E Integration ${suffix}`);
+    await page.getByRole("button", { name: "Cadastrar integração" }).click();
+    await expect(page.getByText(`E2E Integration ${suffix}`)).toBeVisible();
+
+    // Not exercised here: clicking "Ativar" (or "Testar conexão"). Verified against
+    // app/api/routes_integrations.py: both routes call a module-level `connector_factory` that
+    // is never injectable from outside the Python process, and its production implementation
+    // (`_unwired_client_factory`) unconditionally raises NotImplementedError (ADR-0020 -- no
+    // real Modbus/MQTT transport exists). Every backend test of these two routes
+    // (tests/integration/test_integrations_route_activate.py et al.) only exercises them by
+    // monkeypatching that module attribute at the Python level, which a Playwright spec hitting
+    // a real running server cannot do -- clicking "Ativar" for real would 500. So this journey
+    // step only asserts the one outcome achievable against the real, unmodified app: creation
+    // succeeds and the row lists the real default status. (Flipping it to 'active' so the
+    // notification journey below has something real to poll is done out-of-band, directly in
+    // the database, by the already-documented CI/E2E-only script in
+    // scripts/run_integration_polling_for_e2e.py -- never through this broken route.)
+    const row = page.getByRole("row", { name: new RegExp(`E2E Integration ${suffix}`) });
+    await expect(row.getByText("inactive", { exact: true })).toBeVisible();
+  });
 });
