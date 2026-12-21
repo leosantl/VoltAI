@@ -90,4 +90,9 @@ test.describe.serial("fluxo crítico ponta a ponta", () => {
     await page.getByRole("button", { name: "Confirmar fatura" }).click();
     await expect(page.getByText("audited")).toBeVisible();
   });
+
+  test("visualização de dashboard", async ({ page }) => {
+    await page.goto(`/dashboard/${siteId}`);
+    await expect(page.getByRole("heading", { name: "Dashboard de consumo" })).toBeVisible();
+  });
 });
