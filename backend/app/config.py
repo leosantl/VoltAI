@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     file_storage_dir: str = "./var/storage"
     bill_review_confidence_threshold: float = 0.8
+    cors_allowed_origins: str = "http://localhost:3000"
 
     model_config = SettingsConfigDict(env_prefix="VOLTAI_", env_file=".env", extra="ignore")
 

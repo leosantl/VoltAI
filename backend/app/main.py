@@ -1,4 +1,6 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.config import settings
 from app.api.routes_health import router as health_router
 from app.api.routes_auth import router as auth_router
 from app.api.routes_memberships import router as memberships_router
@@ -27,6 +29,13 @@ from app.api.routes_platform import router as platform_router
 
 def create_app() -> FastAPI:
     application = FastAPI(title="VoltAI Enterprise API")
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=[o.strip() for o in settings.cors_allowed_origins.split(",") if o.strip()],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     application.include_router(health_router)
     application.include_router(auth_router)
     application.include_router(memberships_router)
