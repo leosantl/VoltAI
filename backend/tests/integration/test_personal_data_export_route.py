@@ -42,6 +42,10 @@ async def _cookie_for_new_user(monkeypatch, role_name: str) -> tuple[str, str, s
         fake = FakeRedis()
         monkeypatch._shared_fake_redis = fake
         monkeypatch.setattr(dependencies, "get_redis", lambda: fake)
+        # app/api/routes_users.py imports get_redis directly (mirroring routes_auth.py's own
+        # `POST /auth/logout`), so it must be patched separately from dependencies.get_redis --
+        # the same two-target pattern tests/test_auth_logout.py already established.
+        monkeypatch.setattr("app.api.routes_users.get_redis", lambda: fake)
     store = SessionStore(fake)
     session_id = await store.create({"user_id": str(user_id), "organization_id": str(org_id)})
     return sign_session_id(session_id), str(user_id), str(org_id)

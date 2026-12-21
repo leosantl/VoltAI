@@ -1,8 +1,11 @@
 import uuid
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Cookie, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.auth.cookies import COOKIE_NAME, unsign_session_id
 from app.auth.dependencies import get_current_session
+from app.auth.session import SessionStore
+from app.core.redis import get_redis
 from app.db import get_db_for_session
 from app.models.action_plan import ActionPlan
 from app.models.membership import Membership
@@ -68,3 +71,33 @@ async def export_my_personal_data(
         "note": AUDIT_LOG_RETENTION_NOTE,
         "scope_note": SCOPE_NOTE,
     }
+
+
+@router.post("/users/me/personal-data-deletion")
+async def delete_my_personal_data(
+    response: Response,
+    session: dict = Depends(get_current_session),
+    voltai_session: str | None = Cookie(default=None, alias=COOKIE_NAME),
+    db: AsyncSession = Depends(get_db_for_session),
+):
+    user_id = uuid.UUID(session["user_id"])
+    organization_id = uuid.UUID(session["organization_id"])
+
+    user = await db.get(User, user_id)
+    user.email = f"deleted-user-{user.id}@voltai.invalid"
+    user.full_name = None
+    user.status = "inactive"
+
+    memberships = (await db.execute(select(Membership).where(
+        Membership.user_id == user_id, Membership.organization_id == organization_id,
+    ))).scalars().all()
+    for membership in memberships:
+        membership.status = "inactive"
+    await db.commit()
+
+    session_id = unsign_session_id(voltai_session)
+    store = SessionStore(get_redis())
+    await store.delete(session_id)
+    response.delete_cookie(COOKIE_NAME)
+
+    return {"status": "anonymized", "user_id": str(user.id)}
